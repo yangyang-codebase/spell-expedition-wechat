@@ -1,0 +1,93 @@
+{
+  "selection": {
+    "unlockLevels": [4, 12],
+    "firstSelectionChoices": 3,
+    "secondSelectionChoices": 2,
+    "maxSkillsPerRun": 2,
+    "activationMode": "manual_button"
+  },
+  "cooldown": {
+    "baseSec": 45,
+    "startsAfterSkillDurationEnds": true,
+    "cooldownReductionCapPct": 40,
+    "minimumSec": 27
+  },
+  "healthScaling": {
+    "maxHpFormula": "baseMaxHp * (1 + buffHpRatio + skillHpBonus)",
+    "preserveCurrentHpRatioOnStateChange": true,
+    "rounding": "ceil",
+    "minimumCurrentHp": 1,
+    "combineBonusesByAddition": true
+  },
+  "skills": [
+    {
+      "id": "s_demon",
+      "name": "魔化",
+      "durationSec": 15,
+      "effectsPerPlayerLevelPct": {
+        "attackSpeed": 20,
+        "damage": 20,
+        "critRate": 2,
+        "critDamage": 15,
+        "moveSpeed": 10
+      },
+      "bounds": {
+        "attackSpeedBonusCapPct": 250,
+        "attackSpeedOverflowDestination": "final_damage_multiplier",
+        "attackSpeedOverflowDamageFormula": "1 + delta",
+        "moveSpeedBonusCapPct": 100,
+        "critRateCapPct": 100,
+        "critRateOverflowConversion": "one_to_one_crit_damage"
+      }
+    },
+    {
+      "id": "s_holy",
+      "name": "圣御",
+      "durationSec": 30,
+      "damageReductionPct": 90,
+      "lifestealPctPerPlayerLevel": 5,
+      "maxHpBonusPctPerPlayerLevel": 20,
+      "reflection": {
+        "layersPerWeaponHit": 1,
+        "damagePctOfCurrentMaxHpPerLayer": 5,
+        "maxLayers": 20,
+        "layerTriggerCooldownSec": 0.15,
+        "clearsOnEnd": true,
+        "lifestealOnlyFromDirectWeaponDamage": true,
+        "reflectionTriggersLifesteal": false,
+        "bossDamagePct": 20,
+        "normalAndEliteDamagePct": 100
+      }
+    },
+    {
+      "id": "s_life",
+      "name": "生命",
+      "durationSec": 45,
+      "maxHpBonusPct": 200,
+      "experienceMagnetOnActivation": true,
+      "experienceGainMultiplierPct": 400,
+      "carnivorousPlant": {
+        "spawnCountFormula": "player_level",
+        "damagePctOfCurrentMaxHpPerPlayerLevel": 2,
+        "lifestealPct": 100,
+        "lifestealRecipient": "player",
+        "lifetimeSec": 20,
+        "invincible": true,
+        "attackRangePx": 150,
+        "attackIntervalSec": 1,
+        "maxRenderedEntities": 8,
+        "entityCountAboveLevelLimit": 8,
+        "aboveEntityLimitDamageMultiplier": "player_level / max_rendered_entities",
+        "aboveEntityLimitRadiusMultiplier": {
+          "formula": "min(maximum, base + perPlayerLevelAboveEntityLimit * (playerLevel - maxRenderedEntities))",
+          "maximum": 1.8,
+          "base": 1,
+          "perPlayerLevelAboveEntityLimit": 0.04
+        },
+        "maxHealingPctOfCurrentMaxHpPerSecond": 25,
+        "normalAndEliteDamagePct": 100,
+        "bossDamagePct": 15
+      }
+    }
+  ]
+}

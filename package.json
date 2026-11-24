@@ -1,0 +1,19 @@
+{
+  "name": "black-rogue",
+  "version": "1.0.0",
+  "description": "单机微信竖屏小游戏",
+  "scripts": {
+    "test": "vitest run",
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit"
+  },
+  "keywords": [],
+  "type": "module",
+  "private": true,
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vite": "^8.3.8",
+    "vitest": "^5.1.1"
+  }
+}

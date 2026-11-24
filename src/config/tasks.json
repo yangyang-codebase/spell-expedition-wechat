@@ -1,0 +1,48 @@
+{
+  "rounds": 4,
+  "refreshTimesSec": [90, 180, 270, 360],
+  "spawnDistanceFromPlayerPx": { "minimum": 220, "maximum": 320 },
+  "tasks": [
+    {
+      "id": "t_zone",
+      "name": "占领暗影法阵",
+      "kind": "stand_in_zone",
+      "radiusPx": 90,
+      "requiredStandingSec": 12,
+      "progressPausesWhenLeaving": true,
+      "timeoutSec": 50
+    },
+    {
+      "id": "t_crystal",
+      "name": "击碎魔力水晶",
+      "kind": "destroy_crystal",
+      "timeoutSec": 40,
+      "crystalHealth": {
+        "baseHpPerRoundSquared": 250,
+        "formula": "baseHpPerRoundSquared * round^2"
+      }
+    },
+    {
+      "id": "t_sacrifice",
+      "name": "献祭仪式",
+      "kind": "kill_enemies_in_zone",
+      "radiusPx": 130,
+      "timeoutSec": 45,
+      "requiredKills": {
+        "baseKills": 15,
+        "killsPerRound": 5,
+        "formula": "baseKills + killsPerRound * round"
+      }
+    }
+  ],
+  "rewards": {
+    "guaranteedDarkGoldChest": true,
+    "chestChoiceCount": 3,
+    "chestChoiceGuarantee": "unmaxed_weapon_or_epic_or_legendary_buff",
+    "healPct": 30,
+    "temporaryLuckBonus": 10,
+    "extraMetaGold": true,
+    "timeoutPenalty": "none",
+    "edgeDirectionArrow": true
+  }
+}

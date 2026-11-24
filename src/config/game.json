@@ -1,0 +1,23 @@
+{
+  "runDurationSec": 480,
+  "finalBossSpawnSec": 450,
+  "winCondition": "defeat_final_boss",
+  "playerBaseStats": {
+    "maxHp": 100,
+    "maxHpPerLevel": 15,
+    "moveSpeedPxPerSec": 180,
+    "moveSpeedBonusCapPct": 100,
+    "maxMoveSpeedPxPerSec": 360,
+    "critRatePct": 5,
+    "critOvercapConversion": "one_to_one_crit_damage",
+    "critDamagePct": 150,
+    "pickupRadiusPx": 60,
+    "luck": 0
+  },
+  "nextLevelExperience": {
+    "rounding": "floor",
+    "constant": 12,
+    "levelLinear": 8,
+    "levelQuadratic": 2.2
+  }
+}

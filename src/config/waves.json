@@ -1,0 +1,33 @@
+{
+  "phases": [
+    {
+      "id": "early_growth",
+      "startSec": 0,
+      "endSec": 150,
+      "features": ["slow_melee_enemies", "few_fast_raiders"]
+    },
+    {
+      "id": "mid_build",
+      "startSec": 150,
+      "endSec": 330,
+      "enemyDensityMultiplier": 2,
+      "features": ["ranged_projectile_enemies"],
+      "eliteSpawnIntervalSec": 60,
+      "eliteGuaranteedDropChoice": ["experience_magnet", "healing_orb"],
+      "eliteGuaranteedDropCount": 1
+    },
+    {
+      "id": "late_swarm",
+      "startSec": 330,
+      "endSec": 450,
+      "features": ["dense_mixed_swarm", "armored_chargers", "double_elite_waves"]
+    },
+    {
+      "id": "boss_fight",
+      "startSec": 450,
+      "endSec": 480,
+      "finalBossSpawnSec": 450,
+      "bossAttackWarning": "visible_red_area_marker"
+    }
+  ]
+}

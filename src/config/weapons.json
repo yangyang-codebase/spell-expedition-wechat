@@ -1,0 +1,73 @@
+{
+  "initialWeaponId": "w_missile",
+  "upgradePoolWeaponIds": ["w_missile", "w_orbs", "w_pulse", "w_meteor", "w_sword", "w_beam"],
+  "levelCap": 4,
+  "growth": {
+    "damageMultiplierPerLevel": 2,
+    "areaMultiplierPerLevel": 2,
+    "radiusMultiplierBase": 2,
+    "radiusExponentPerLevel": 0.5
+  },
+  "maxLevelBehavior": "remove_from_upgrade_pool",
+  "weapons": [
+    {
+      "id": "w_missile",
+      "name": "暗影飞弹",
+      "startsAtLevel": 1,
+      "mechanic": "自动追踪最近敌人的高频单体飞弹",
+      "baseDamage": 18,
+      "attackIntervalSec": 0.8,
+      "size": { "kind": "radius", "basePx": 8 },
+      "visual": "发光棱形飞镖与短拖尾"
+    },
+    {
+      "id": "w_orbs",
+      "name": "星轨法球",
+      "mechanic": "两颗法球绕身匀速旋转并碰撞击退",
+      "baseDamage": 22,
+      "attackMode": "continuous_collision",
+      "knockbackOnCollision": true,
+      "initialOrbCount": 2,
+      "size": { "kind": "diameter", "basePx": 10, "orbitDistancePx": 65 },
+      "visual": "虚线轨与脉冲光球"
+    },
+    {
+      "id": "w_pulse",
+      "name": "暗星脉冲",
+      "mechanic": "以主角为中心周期扩散环形冲击波",
+      "baseDamage": 35,
+      "attackIntervalSec": 2.4,
+      "size": { "kind": "radius", "basePx": 85 },
+      "visual": "扩散式霓虹双光环"
+    },
+    {
+      "id": "w_meteor",
+      "name": "天坠陨星",
+      "mechanic": "随机锁定屏内敌人头顶范围轰炸",
+      "baseDamage": 55,
+      "attackIntervalSec": 2,
+      "size": { "kind": "explosion_radius", "basePx": 42 },
+      "visual": "预警圈、坠落光束与爆环"
+    },
+    {
+      "id": "w_sword",
+      "name": "幻影巨剑",
+      "mechanic": "朝移动方向或最近怪物挥出扇形穿透斩",
+      "baseDamage": 42,
+      "attackIntervalSec": 1.5,
+      "size": { "kind": "slash_radius", "basePx": 90 },
+      "visual": "弯月高亮刀光弧线"
+    },
+    {
+      "id": "w_beam",
+      "name": "虚空射线",
+      "mechanic": "朝最近密集区发射持续贯穿光束",
+      "baseDamage": 16,
+      "attackIntervalSec": 3,
+      "beamDurationSec": 1.2,
+      "damageTickIntervalSec": 0.2,
+      "size": { "kind": "beam_width", "basePx": 14, "length": "full_screen" },
+      "visual": "白芯与外层霓虹光晕直线"
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "levelCap": 5,
+  "upgradeCostGoldPerLevel": [50, 120, 250, 450, 800],
+  "upgradeCostsAreReferenceValues": true,
+  "talents": [
+    { "id": "t_hp", "name": "基础生命", "bonusPerLevel": 15, "valueUnit": "percent" },
+    { "id": "t_atk", "name": "基础攻击", "bonusPerLevel": 10, "valueUnit": "percent" },
+    { "id": "t_spd", "name": "移动速度", "bonusPerLevel": 5, "valueUnit": "percent" },
+    { "id": "t_pickup", "name": "拾取范围", "bonusPerLevel": 15, "valueUnit": "percent" },
+    { "id": "t_luck", "name": "初始幸运", "bonusPerLevel": 5, "valueUnit": "luck_points" }
+  ],
+  "save": {
+    "storageKey": "black_rogue_save_v1",
+    "schemaVersion": 1,
+    "defaultValue": {
+      "schemaVersion": 1,
+      "gold": 0,
+      "talents": { "t_hp": 0, "t_atk": 0, "t_spd": 0, "t_pickup": 0, "t_luck": 0 },
+      "bestSurvivalSec": 0,
+      "totalClears": 0,
+      "settings": { "sfx": true, "vibrate": true }
+    }
+  }
+}
