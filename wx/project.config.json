@@ -1,0 +1,17 @@
+{
+  "description": "黑色肉鸽微信小游戏 EP02 平台验证空壳",
+  "packOptions": {
+    "ignore": []
+  },
+  "compileType": "game",
+  "appid": "touristappid",
+  "projectname": "black-rogue",
+  "setting": {
+    "urlCheck": false,
+    "es6": true,
+    "enhance": false,
+    "postcss": false,
+    "minified": true,
+    "compileHotReLoad": false
+  }
+}

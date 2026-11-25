@@ -6,7 +6,8 @@
     "test": "vitest run",
     "dev": "vite",
     "build": "vite build",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "build:wx": "node scripts/build-wx.mjs"
   },
   "keywords": [],
   "type": "module",

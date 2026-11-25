@@ -1,2 +1,4 @@
-// EP01 placeholder. Game behavior is implemented in later EPs.
-export {};
+import { WebAdapter } from "./platform/WebAdapter";
+import { startValidationShell } from "./shell/startValidationShell";
+
+startValidationShell(new WebAdapter());
