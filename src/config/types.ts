@@ -99,6 +99,7 @@ export interface BuffsConfig {
   cardSelection: {
     weaponWeightPct: number;
     buffWeightPct: number;
+    offerChoiceCount: number;
     maxWeaponCardsPerOffer: number;
     weaponGuaranteedByPlayerLevel: number;
     pityAfterConsecutiveMisses: number;

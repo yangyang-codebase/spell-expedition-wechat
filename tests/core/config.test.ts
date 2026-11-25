@@ -113,6 +113,7 @@ describe("static game configuration", () => {
     expect(config.buffs.cardSelection).toMatchObject({
       weaponWeightPct: 22,
       buffWeightPct: 78,
+      offerChoiceCount: 3,
       maxWeaponCardsPerOffer: 1,
       weaponGuaranteedByPlayerLevel: 3,
       pityAfterConsecutiveMisses: 4,

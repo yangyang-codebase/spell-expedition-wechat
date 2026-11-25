@@ -19,7 +19,7 @@
 
 - 技术栈以 `docs/2-开发说明.md` 为准：TypeScript、原生 HTML5 Canvas 2D、Vite、微信小游戏开发者工具。系统默认字体，不依赖服务端或服务端数据库。游戏配置计划使用 JSON，本地进度使用单 Key 结构化 JSON 存档。
 - 数值与配置表以 `docs/6-数值配置规格.md` 为唯一真相源。业务代码不得硬编码该文档中的数值或新增魔法数字；应从配置读取。若需要的数值或规则未在该文档定义，先停下并向用户确认。
-- 当前已建立 `docs/`、`src/`、`src/config/`、`src/platform/`、`src/shell/`、`tests/`、`tests/core/`、`tests/platform/`、`scripts/` 和 `wx/`。`src/core/`、`src/renderer/` 尚未建立，须等后续 EP 实际创建后再记录。
+- 当前已建立 `docs/`、`src/`、`src/config/`、`src/platform/`、`src/shell/`、`src/core/engine/`、`src/core/stats/`、`src/core/skills/`、`src/core/weapons/`、`src/core/progression/`、`tests/core/`、`tests/core/engine/`、`tests/core/skills/`、`tests/core/progression/`、`tests/platform/`、`scripts/` 和 `wx/`。`src/core/battle/` 与 `src/renderer/` 尚未建立。
 - 已验证命令：安装使用 `npm install`；本地开发使用 `npm run dev`；严格类型检查使用 `npm run typecheck`；测试使用 `npm test`；浏览器生产构建使用 `npm run build`；微信小游戏构建使用 `npm run build:wx` 或直接运行 `node scripts/build-wx.mjs`。
 - 当前主机的默认 PATH 没有 `npm` 命令。本轮使用临时启动器调用 npm CLI 12.2.3 完成上述验证；在普通终端运行前，须先确保 npm CLI 可用。
 - 后端与服务端数据库均不需要。不得因此自行添加服务端、网络请求或数据库。
@@ -41,4 +41,5 @@
 
 - 只报告实际运行过的命令和观察到的结果。无法运行的项目标明“未验证”，命令未建立时标“待建立”。
 - 每项任务完成后，按四步闭环更新进度和项目结构，只记录已发生的事实。项目结构只列实际存在且有长期作用的文件与目录。
+- 每个 EP 完成且停在确认点前，须将本轮全部改动或新增的源码、测试与文档（保留相对目录结构）打包输出到 `review-packs/EPxx-review.zip`。`review-packs/` 已加入 Git 忽略规则，审阅包不得进入仓库或微信构建包。
 - 如果某项验收不适用于当前文档任务，说明不适用；不为满足清单而虚构测试、文件或命令。
