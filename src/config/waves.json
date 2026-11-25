@@ -1,18 +1,142 @@
 {
+  "simulation": {
+    "stepSeconds": 0.1,
+    "maxFrameDeltaSeconds": 0.25,
+    "arenaWidthPx": 1200,
+    "arenaHeightPx": 1200,
+    "gridCellSizePx": 128,
+    "weaponTargetQueryRadiusPx": 520,
+    "playerRadiusPx": 16,
+    "projectileRadiusPx": 6,
+    "attackVisualLifetimeSec": 0.2,
+    "crystalRadiusPx": 22,
+    "damageTextLifetimeSec": 0.8,
+    "secondsPerMinute": 60,
+    "viewportWidthPx": 375,
+    "viewportHeightPx": 667,
+    "maxAliveEnemies": 80,
+    "spawnDistanceFromPlayerPx": { "minimum": 250, "maximum": 320 },
+    "movementDirectionChangeSec": 1.5,
+    "autoTaskZoneStopRatio": 0.55,
+    "lowHealthRatioForHealingPriority": 0.7,
+    "plantRingRadiusFractionOfAttackRange": 0.55,
+    "bossEngagementDistancePx": 190,
+    "poolCapacity": {
+      "enemies": 80,
+      "attacks": 240,
+      "plants": 8,
+      "experienceOrbs": 256,
+      "damageTexts": 240
+    }
+  },
+  "enemyTypes": [
+    {
+      "id": "stalker",
+      "kind": "normal",
+      "health": 82,
+      "moveSpeedPxPerSec": 52,
+      "collisionDamage": 3,
+      "attackIntervalSec": 2.4,
+      "attackRangePx": 26,
+      "radiusPx": 14,
+      "experienceDrop": 17,
+      "goldDrop": 1
+    },
+    {
+      "id": "raider",
+      "kind": "normal",
+      "health": 54,
+      "moveSpeedPxPerSec": 92,
+      "collisionDamage": 2,
+      "attackIntervalSec": 2.4,
+      "attackRangePx": 24,
+      "radiusPx": 11,
+      "experienceDrop": 14,
+      "goldDrop": 1
+    },
+    {
+      "id": "ranger",
+      "kind": "normal",
+      "health": 66,
+      "moveSpeedPxPerSec": 38,
+      "collisionDamage": 2,
+      "attackIntervalSec": 3.4,
+      "attackRangePx": 230,
+      "projectileSpeedPxPerSec": 210,
+      "radiusPx": 12,
+      "experienceDrop": 19,
+      "goldDrop": 1
+    },
+    {
+      "id": "charger",
+      "kind": "normal",
+      "health": 210,
+      "moveSpeedPxPerSec": 32,
+      "collisionDamage": 6,
+      "attackIntervalSec": 1.8,
+      "attackRangePx": 32,
+      "radiusPx": 20,
+      "experienceDrop": 38,
+      "goldDrop": 2
+    },
+    {
+      "id": "elite",
+      "kind": "elite",
+      "health": 620,
+      "moveSpeedPxPerSec": 42,
+      "collisionDamage": 8,
+      "attackIntervalSec": 1.6,
+      "attackRangePx": 34,
+      "radiusPx": 24,
+      "experienceDrop": 104,
+      "goldDrop": 12,
+      "projectileSpeedPxPerSec": 240
+    }
+  ],
+  "boss": {
+    "id": "final_boss",
+    "health": 36000,
+    "moveSpeedPxPerSec": 28,
+    "collisionDamage": 34,
+    "attackIntervalSec": 1.4,
+    "attackRangePx": 54,
+    "radiusPx": 44,
+    "experienceDrop": 240,
+    "goldDrop": 100,
+    "spawnDistanceFromPlayerPx": 300,
+    "redAreaAttack": {
+      "damage": 66,
+      "radiusPx": 142,
+      "warningDurationSec": 1.4,
+      "intervalSec": 5.2
+    }
+  },
+  "rewards": {
+    "goldPerSurvivalMinute": 5,
+    "goldPerTaskCompletion": 20,
+    "clearBonusGold": 100,
+    "eliteHealingPctOfMaxHp": 25
+  },
   "phases": [
     {
       "id": "early_growth",
       "startSec": 0,
       "endSec": 150,
+      "enemySpawnIntervalSec": 2.4,
+      "enemyTypeIds": ["stalker", "raider"],
       "features": ["slow_melee_enemies", "few_fast_raiders"]
     },
     {
       "id": "mid_build",
       "startSec": 150,
       "endSec": 330,
+      "enemySpawnIntervalSec": 1.4,
       "enemyDensityMultiplier": 2,
+      "enemyTypeIds": ["stalker", "raider", "ranger"],
       "features": ["ranged_projectile_enemies"],
       "eliteSpawnIntervalSec": 60,
+      "eliteFirstSpawnSec": 210,
+      "eliteSpawnCount": 1,
       "eliteGuaranteedDropChoice": ["experience_magnet", "healing_orb"],
       "eliteGuaranteedDropCount": 1
     },
@@ -20,12 +144,21 @@
       "id": "late_swarm",
       "startSec": 330,
       "endSec": 450,
-      "features": ["dense_mixed_swarm", "armored_chargers", "double_elite_waves"]
+      "enemySpawnIntervalSec": 1,
+      "enemyDensityMultiplier": 2,
+      "enemyTypeIds": ["stalker", "raider", "ranger", "charger"],
+      "features": ["dense_mixed_swarm", "armored_chargers", "double_elite_waves"],
+      "eliteSpawnIntervalSec": 60,
+      "eliteFirstSpawnSec": 330,
+      "eliteSpawnCount": 2,
+      "eliteGuaranteedDropChoice": ["experience_magnet", "healing_orb"],
+      "eliteGuaranteedDropCount": 1
     },
     {
       "id": "boss_fight",
       "startSec": 450,
       "endSec": 480,
+      "enemyTypeIds": [],
       "finalBossSpawnSec": 450,
       "bossAttackWarning": "visible_red_area_marker"
     }

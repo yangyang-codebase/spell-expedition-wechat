@@ -31,6 +31,7 @@ export const {
 
 export type {
   BuffDefinition,
+  BattleEnemyTypeConfig,
   BuffsConfig,
   ConfigBundle,
   GameConfig,
@@ -43,7 +44,10 @@ export type {
   TaskDefinition,
   TasksConfig,
   WavePhase,
+  WavesBossConfig,
   WavesConfig,
+  WavesRewardsConfig,
+  WavesSimulationConfig,
   WeaponDefinition,
   WeaponsConfig,
 } from "./types";

@@ -49,11 +49,37 @@ describe("static game configuration", () => {
       [450, 480],
     ]);
     expect(config.waves.phases[1]?.eliteSpawnIntervalSec).toBe(60);
+    expect(config.waves.phases[1]?.eliteFirstSpawnSec).toBe(210);
     expect(config.waves.phases[1]?.eliteGuaranteedDropChoice).toEqual([
       "experience_magnet",
       "healing_orb",
     ]);
     expect(config.waves.phases[1]?.eliteGuaranteedDropCount).toBe(1);
+    expect(config.waves.simulation.stepSeconds).toBe(0.1);
+    expect(config.waves.simulation.maxAliveEnemies).toBe(80);
+    expect(config.waves.simulation.viewportWidthPx).toBe(375);
+    expect(config.waves.simulation.viewportHeightPx).toBe(667);
+    expect(config.waves.simulation.attackVisualLifetimeSec).toBe(0.2);
+    expect(config.waves.simulation.bossEngagementDistancePx).toBe(190);
+    expect(config.waves.enemyTypes).toHaveLength(5);
+    expect(config.waves.enemyTypes.every((enemy) =>
+      [enemy.health, enemy.moveSpeedPxPerSec, enemy.collisionDamage, enemy.attackIntervalSec,
+        enemy.attackRangePx, enemy.radiusPx, enemy.experienceDrop].every(Number.isFinite),
+    )).toBe(true);
+    expect(config.waves.boss).toMatchObject({
+      health: 36000,
+      redAreaAttack: {
+        damage: 66,
+        radiusPx: 142,
+        warningDurationSec: 1.4,
+        intervalSec: 5.2,
+      },
+    });
+    expect(config.waves.rewards).toMatchObject({
+      goldPerSurvivalMinute: 5,
+      goldPerTaskCompletion: 20,
+      clearBonusGold: 100,
+    });
   });
 
   it("contains all six weapons and the specified growth rules", () => {

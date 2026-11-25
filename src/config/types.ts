@@ -32,16 +32,95 @@ export interface WavePhase {
   id: string;
   startSec: number;
   endSec: number;
+  enemySpawnIntervalSec?: number;
+  enemyTypeIds?: readonly string[];
   features?: readonly string[];
   enemyDensityMultiplier?: number;
   eliteSpawnIntervalSec?: number;
+  eliteFirstSpawnSec?: number;
+  eliteSpawnCount?: number;
   eliteGuaranteedDropChoice?: readonly string[];
   eliteGuaranteedDropCount?: number;
   finalBossSpawnSec?: number;
   bossAttackWarning?: string;
 }
 
+export interface BattleEnemyTypeConfig {
+  id: string;
+  kind: string;
+  health: number;
+  moveSpeedPxPerSec: number;
+  collisionDamage: number;
+  attackIntervalSec: number;
+  attackRangePx: number;
+  radiusPx: number;
+  experienceDrop: number;
+  goldDrop: number;
+  projectileSpeedPxPerSec?: number;
+}
+
+export interface WavesSimulationConfig {
+  stepSeconds: number;
+  maxFrameDeltaSeconds: number;
+  arenaWidthPx: number;
+  arenaHeightPx: number;
+  gridCellSizePx: number;
+  weaponTargetQueryRadiusPx: number;
+  playerRadiusPx: number;
+  projectileRadiusPx: number;
+  attackVisualLifetimeSec: number;
+  crystalRadiusPx: number;
+  damageTextLifetimeSec: number;
+  secondsPerMinute: number;
+  viewportWidthPx: number;
+  viewportHeightPx: number;
+  maxAliveEnemies: number;
+  spawnDistanceFromPlayerPx: { minimum: number; maximum: number };
+  movementDirectionChangeSec: number;
+  autoTaskZoneStopRatio: number;
+  lowHealthRatioForHealingPriority: number;
+  plantRingRadiusFractionOfAttackRange: number;
+  bossEngagementDistancePx: number;
+  poolCapacity: {
+    enemies: number;
+    attacks: number;
+    plants: number;
+    experienceOrbs: number;
+    damageTexts: number;
+  };
+}
+
+export interface WavesBossConfig {
+  id: string;
+  health: number;
+  moveSpeedPxPerSec: number;
+  collisionDamage: number;
+  attackIntervalSec: number;
+  attackRangePx: number;
+  radiusPx: number;
+  experienceDrop: number;
+  goldDrop: number;
+  spawnDistanceFromPlayerPx: number;
+  redAreaAttack: {
+    damage: number;
+    radiusPx: number;
+    warningDurationSec: number;
+    intervalSec: number;
+  };
+}
+
+export interface WavesRewardsConfig {
+  goldPerSurvivalMinute: number;
+  goldPerTaskCompletion: number;
+  clearBonusGold: number;
+  eliteHealingPctOfMaxHp: number;
+}
+
 export interface WavesConfig {
+  simulation: WavesSimulationConfig;
+  enemyTypes: readonly BattleEnemyTypeConfig[];
+  boss: WavesBossConfig;
+  rewards: WavesRewardsConfig;
   phases: readonly WavePhase[];
 }
 

@@ -1,0 +1,177 @@
+import type { SkillStatus } from "../skills";
+import type { PlayerStatsSnapshot } from "../stats";
+import type { UpgradeCard } from "../progression";
+import type { Vector2, WeaponAttackKind, WeaponId } from "../weapons";
+
+export type BattleOutcome = "running" | "victory" | "defeat" | "timeout";
+export type BattleDamageSource = "weapon" | "reflection" | "plant";
+export type BattlePlayerDamageSource = "collision" | "projectile" | "boss_red_area";
+
+export interface BattleResult {
+  readonly outcome: Exclude<BattleOutcome, "running">;
+  readonly survivalSeconds: number;
+  readonly finalLevel: number;
+  readonly killCount: number;
+  readonly metaGoldEarned: number;
+  readonly completedTaskCount: number;
+  readonly timedOutTaskCount: number;
+  readonly completedTaskIds: readonly string[];
+  readonly timedOutTaskIds: readonly string[];
+  readonly damageBySource: Readonly<Record<BattleDamageSource, number>>;
+  readonly damageSharePct: Readonly<Record<BattleDamageSource, number>>;
+  readonly damageTakenBySource: Readonly<Record<BattlePlayerDamageSource, number>>;
+  readonly damageByWeapon: Readonly<Partial<Record<WeaponId, number>>>;
+  readonly weaponDamageSharePct: Readonly<Partial<Record<WeaponId, number>>>;
+  readonly bossKillSeconds?: number;
+  readonly peakVisibleEntityCount: number;
+  readonly bossRedAreaAttackCount: number;
+  readonly bossRedAreaHitCount: number;
+  readonly bossRedAreaMitigatedHitCount: number;
+}
+
+export interface BattlePlayerSnapshot {
+  readonly position: Vector2;
+  readonly heading: Vector2;
+  readonly currentHp: number;
+  readonly maxHp: number;
+  readonly level: number;
+  readonly experience: number;
+  readonly experienceToNextLevel: number;
+  readonly stats: PlayerStatsSnapshot;
+  readonly skills: readonly SkillStatus[];
+}
+
+export interface BattleEnemySnapshot {
+  readonly id: string;
+  readonly kind: "normal" | "elite" | "boss";
+  readonly typeId: string;
+  readonly position: Vector2;
+  readonly radiusPx: number;
+  readonly currentHp: number;
+  readonly maxHp: number;
+  readonly bossWarning?: {
+    readonly position: Vector2;
+    readonly radiusPx: number;
+    readonly secondsRemaining: number;
+  };
+}
+
+export interface BattleWeaponSnapshot {
+  readonly weaponId: WeaponId;
+  readonly level: number;
+  readonly position: Vector2;
+  readonly sizePx: number;
+  readonly damageMultiplier: number;
+  readonly orbitingPositions?: readonly Vector2[];
+}
+
+export interface BattlePlantSnapshot {
+  readonly id: string;
+  readonly position: Vector2;
+  readonly radiusMultiplier: number;
+  readonly secondsRemaining: number;
+}
+
+export interface BattleAttackSnapshot {
+  readonly id: string;
+  readonly kind: "weapon" | "enemy_projectile";
+  readonly position: Vector2;
+  readonly origin: Vector2;
+  readonly targetPosition: Vector2;
+  readonly targetId: string;
+  readonly sizePx: number;
+  readonly secondsRemaining: number;
+  readonly phase: "pending" | "impact";
+  readonly weaponId?: WeaponId;
+  readonly attackKind?: WeaponAttackKind;
+}
+
+export interface BattleExperienceOrbSnapshot {
+  readonly id: string;
+  readonly position: Vector2;
+  readonly value: number;
+}
+
+export interface BattleEliteDropSnapshot {
+  readonly id: string;
+  readonly kind: "experience_magnet" | "healing_orb";
+  readonly position: Vector2;
+}
+
+export interface BattleDamageTextSnapshot {
+  readonly id: string;
+  readonly position: Vector2;
+  readonly damage: number;
+  readonly source: BattleDamageSource;
+  readonly critical: boolean;
+  readonly secondsRemaining: number;
+}
+
+export interface BattleTaskSnapshot {
+  readonly id: string;
+  readonly targetId?: string;
+  readonly name: string;
+  readonly position: Vector2;
+  readonly radiusPx: number;
+  readonly round: number;
+  readonly directionFromPlayer: Vector2;
+  readonly secondsRemaining: number;
+  readonly progress: number;
+  readonly requiredProgress: number;
+  readonly currentHealth?: number;
+  readonly maxHealth?: number;
+  readonly currentKills?: number;
+  readonly requiredKills?: number;
+}
+
+export type BattleModal =
+  | {
+      readonly type: "upgrade_choice" | "treasure_choice";
+      readonly cards: readonly UpgradeCard[];
+    }
+  | {
+      readonly type: "skill_choice";
+      readonly availableSkillIds: readonly string[];
+      readonly choiceCount: number;
+      readonly playerLevel: number;
+    }
+  | { readonly type: "pause" }
+  | { readonly type: "settlement"; readonly result: BattleResult };
+
+export interface BattleSnapshot {
+  readonly outcome: BattleOutcome;
+  readonly elapsedSeconds: number;
+  readonly waveId: string;
+  readonly player: BattlePlayerSnapshot;
+  readonly enemies: readonly BattleEnemySnapshot[];
+  readonly weapons: readonly BattleWeaponSnapshot[];
+  readonly plants: readonly BattlePlantSnapshot[];
+  readonly attacks: readonly BattleAttackSnapshot[];
+  readonly experienceOrbs: readonly BattleExperienceOrbSnapshot[];
+  readonly eliteDrops: readonly BattleEliteDropSnapshot[];
+  readonly damageTexts: readonly BattleDamageTextSnapshot[];
+  readonly task?: BattleTaskSnapshot;
+  readonly pendingModal?: BattleModal;
+  readonly result?: BattleResult;
+}
+
+export interface BattleEngineOptions {
+  readonly seed: number;
+  readonly autoPlay?: boolean;
+  readonly autoMovement?: boolean;
+  readonly skillLoadout?: readonly [string, string];
+  readonly initialCurrentHp?: number;
+}
+
+export interface BattlePoolStatistics {
+  readonly enemies: { readonly active: number; readonly available: number; readonly created: number };
+  readonly attacks: { readonly active: number; readonly available: number; readonly created: number };
+  readonly plants: { readonly active: number; readonly available: number; readonly created: number };
+  readonly experienceOrbs: { readonly active: number; readonly available: number; readonly created: number };
+  readonly damageTexts: { readonly active: number; readonly available: number; readonly created: number };
+}
+
+export interface BattleTaskStatistics {
+  readonly completedTaskIds: readonly string[];
+  readonly timedOutTaskIds: readonly string[];
+}
