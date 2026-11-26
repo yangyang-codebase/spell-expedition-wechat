@@ -1,4 +1,4 @@
 import { WebAdapter } from "./platform/WebAdapter";
-import { startValidationShell } from "./shell/startValidationShell";
+import { GameController } from "./game";
 
-startValidationShell(new WebAdapter());
+new GameController(new WebAdapter()).start();

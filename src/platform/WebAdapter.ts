@@ -1,9 +1,13 @@
 import type {
   CanvasSurface,
+  DebugInputEvent,
+  DebugInputListener,
   IPlatformAdapter,
   LifecycleListener,
   SafeAreaRect,
   ScreenInfo,
+  UiPointerEvent,
+  UiPointerListener,
 } from "./IPlatformAdapter";
 import { clampDevicePixelRatio } from "./geometry";
 
@@ -14,6 +18,8 @@ const SIMULATED_MENU_WIDTH = 96;
 const SIMULATED_MENU_HEIGHT = 32;
 const SIMULATED_MENU_TOP = 12;
 const SIMULATED_MENU_RIGHT = 12;
+const FALLBACK_MOUSE_POINTER_ID = 1;
+const FALLBACK_TOUCH_POINTER_OFFSET = 2;
 
 export class WebAdapter implements IPlatformAdapter {
   readonly platformName = "Web" as const;
@@ -22,11 +28,16 @@ export class WebAdapter implements IPlatformAdapter {
   private readonly context: CanvasRenderingContext2D;
   private readonly hideListeners = new Set<LifecycleListener>();
   private readonly showListeners = new Set<LifecycleListener>();
+  private readonly pointerListeners = new Set<UiPointerListener>();
+  private readonly debugInputListeners = new Set<DebugInputListener>();
+  private readonly pressedMovementKeys = new Set<string>();
   private readonly storagePrefix = "black-rogue:";
+  private screenInfo!: ScreenInfo;
+  private mousePointerActive = false;
 
   constructor() {
     this.canvasElement = document.createElement("canvas");
-    this.canvasElement.setAttribute("aria-label", "黑色肉鸽平台验证画布");
+    this.canvasElement.setAttribute("aria-label", "黑色肉鸽游戏画布");
     this.canvasElement.style.position = "absolute";
     this.canvasElement.style.left = "50%";
     this.canvasElement.style.top = "50%";
@@ -34,6 +45,7 @@ export class WebAdapter implements IPlatformAdapter {
     this.canvasElement.style.background = "#090711";
     this.canvasElement.style.border = "1px solid #403a59";
     this.canvasElement.style.boxShadow = "0 16px 64px #000000a8";
+    this.canvasElement.style.touchAction = "none";
     document.body.style.margin = "0";
     document.body.style.minHeight = "100vh";
     document.body.style.overflow = "hidden";
@@ -47,7 +59,11 @@ export class WebAdapter implements IPlatformAdapter {
     this.context = context;
 
     this.updateCanvasSize();
+    this.installPointerListeners();
     window.addEventListener("resize", this.updateCanvasSize);
+    window.addEventListener("keydown", this.handleKeyDown);
+    window.addEventListener("keyup", this.handleKeyUp);
+    window.addEventListener("blur", this.clearPressedMovementKeys);
     document.addEventListener("visibilitychange", this.handleVisibilityChange);
   }
 
@@ -67,16 +83,7 @@ export class WebAdapter implements IPlatformAdapter {
   }
 
   getScreenInfo(): ScreenInfo {
-    this.updateCanvasSize();
-    const dpr = this.getDpr();
-
-    return {
-      width: this.canvasElement.width / dpr,
-      height: this.canvasElement.height / dpr,
-      dpr,
-      safeAreaTop: SIMULATED_SAFE_AREA_TOP,
-      menuButtonRect: this.getSimulatedMenuButton(this.canvasElement.width / dpr),
-    };
+    return this.screenInfo;
   }
 
   onHide(listener: LifecycleListener): () => void {
@@ -87,6 +94,16 @@ export class WebAdapter implements IPlatformAdapter {
   onShow(listener: LifecycleListener): () => void {
     this.showListeners.add(listener);
     return () => this.showListeners.delete(listener);
+  }
+
+  onPointerEvent(listener: UiPointerListener): () => void {
+    this.pointerListeners.add(listener);
+    return () => this.pointerListeners.delete(listener);
+  }
+
+  onDebugInput(listener: DebugInputListener): () => void {
+    this.debugInputListeners.add(listener);
+    return () => this.debugInputListeners.delete(listener);
   }
 
   getLocalValue<Value>(key: string): Value | null {
@@ -122,13 +139,24 @@ export class WebAdapter implements IPlatformAdapter {
     const pixelWidth = Math.round(width * dpr);
     const pixelHeight = Math.round(height * dpr);
 
-    this.canvasElement.style.width = `${width}px`;
-    this.canvasElement.style.height = `${height}px`;
+    if (this.canvasElement.style.width !== `${width}px`) {
+      this.canvasElement.style.width = `${width}px`;
+    }
+    if (this.canvasElement.style.height !== `${height}px`) {
+      this.canvasElement.style.height = `${height}px`;
+    }
     if (this.canvasElement.width !== pixelWidth || this.canvasElement.height !== pixelHeight) {
       this.canvasElement.width = pixelWidth;
       this.canvasElement.height = pixelHeight;
       this.context?.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
+    this.screenInfo = {
+      width,
+      height,
+      dpr,
+      safeAreaTop: SIMULATED_SAFE_AREA_TOP,
+      menuButtonRect: this.getSimulatedMenuButton(width),
+    };
   };
 
   private getDpr(): number {
@@ -144,10 +172,183 @@ export class WebAdapter implements IPlatformAdapter {
     };
   }
 
-  private readonly handleVisibilityChange = (): void => {
-    const listeners = document.hidden ? this.hideListeners : this.showListeners;
-    for (const listener of listeners) {
-      listener();
+  private installPointerListeners(): void {
+    if (typeof PointerEvent !== "undefined") {
+      this.canvasElement.addEventListener("pointerdown", this.handlePointerDown, { passive: false });
+      this.canvasElement.addEventListener("pointermove", this.handlePointerMove, { passive: false });
+      this.canvasElement.addEventListener("pointerup", this.handlePointerUp, { passive: false });
+      this.canvasElement.addEventListener("pointercancel", this.handlePointerCancel, { passive: false });
+      return;
     }
+
+    this.canvasElement.addEventListener("touchstart", this.handleTouchStart, { passive: false });
+    this.canvasElement.addEventListener("touchmove", this.handleTouchMove, { passive: false });
+    this.canvasElement.addEventListener("touchend", this.handleTouchEnd, { passive: false });
+    this.canvasElement.addEventListener("touchcancel", this.handleTouchCancel, { passive: false });
+    this.canvasElement.addEventListener("mousedown", this.handleMouseDown);
+    window.addEventListener("mousemove", this.handleMouseMove);
+    window.addEventListener("mouseup", this.handleMouseUp);
+  }
+
+  private readonly handlePointerDown = (event: PointerEvent): void => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    try {
+      this.canvasElement.setPointerCapture(event.pointerId);
+    } catch {
+      // Pointer capture is optional on older browser implementations.
+    }
+    this.emitPointerEvent(event, "down");
   };
+
+  private readonly handlePointerMove = (event: PointerEvent): void => {
+    event.preventDefault();
+    this.emitPointerEvent(event, "move");
+  };
+
+  private readonly handlePointerUp = (event: PointerEvent): void => {
+    event.preventDefault();
+    this.emitPointerEvent(event, "up");
+  };
+
+  private readonly handlePointerCancel = (event: PointerEvent): void => {
+    event.preventDefault();
+    this.emitPointerEvent(event, "cancel");
+  };
+
+  private readonly handleTouchStart = (event: TouchEvent): void => {
+    this.emitChangedTouches(event, "down");
+  };
+
+  private readonly handleTouchMove = (event: TouchEvent): void => {
+    this.emitChangedTouches(event, "move");
+  };
+
+  private readonly handleTouchEnd = (event: TouchEvent): void => {
+    this.emitChangedTouches(event, "up");
+  };
+
+  private readonly handleTouchCancel = (event: TouchEvent): void => {
+    this.emitChangedTouches(event, "cancel");
+  };
+
+  private readonly handleMouseDown = (event: MouseEvent): void => {
+    if (event.button !== 0) return;
+    this.mousePointerActive = true;
+    event.preventDefault();
+    this.emitPointer(FALLBACK_MOUSE_POINTER_ID, event.clientX, event.clientY, "down");
+  };
+
+  private readonly handleMouseMove = (event: MouseEvent): void => {
+    if (!this.mousePointerActive) return;
+    event.preventDefault();
+    this.emitPointer(FALLBACK_MOUSE_POINTER_ID, event.clientX, event.clientY, "move");
+  };
+
+  private readonly handleMouseUp = (event: MouseEvent): void => {
+    if (!this.mousePointerActive) return;
+    this.mousePointerActive = false;
+    event.preventDefault();
+    this.emitPointer(FALLBACK_MOUSE_POINTER_ID, event.clientX, event.clientY, "up");
+  };
+
+  private emitPointerEvent(event: PointerEvent, type: UiPointerEvent["type"]): void {
+    this.emitPointer(event.pointerId, event.clientX, event.clientY, type);
+  }
+
+  private emitChangedTouches(event: TouchEvent, type: UiPointerEvent["type"]): void {
+    event.preventDefault();
+    for (const touch of event.changedTouches) {
+      this.emitPointer(
+        touch.identifier + FALLBACK_TOUCH_POINTER_OFFSET,
+        touch.clientX,
+        touch.clientY,
+        type,
+      );
+    }
+  }
+
+  private emitPointer(
+    pointerId: number,
+    clientX: number,
+    clientY: number,
+    type: UiPointerEvent["type"],
+  ): void {
+    const rect = this.canvasElement.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const event: UiPointerEvent = {
+      type,
+      pointerId,
+      x: (clientX - rect.left) * this.screenInfo.width / rect.width,
+      y: (clientY - rect.top) * this.screenInfo.height / rect.height,
+    };
+    for (const listener of this.pointerListeners) listener(event);
+  }
+
+  private readonly handleKeyDown = (event: KeyboardEvent): void => {
+    this.handleKeyboardEvent(event, true);
+  };
+
+  private readonly handleKeyUp = (event: KeyboardEvent): void => {
+    this.handleKeyboardEvent(event, false);
+  };
+
+  private handleKeyboardEvent(event: KeyboardEvent, isDown: boolean): void {
+    const key = event.key.toLowerCase();
+    if (isMovementKey(key)) {
+      event.preventDefault();
+      let changed = false;
+      if (isDown && !this.pressedMovementKeys.has(key)) {
+        this.pressedMovementKeys.add(key);
+        changed = true;
+      } else if (!isDown) {
+        changed = this.pressedMovementKeys.delete(key);
+      }
+      if (changed) this.emitMovement();
+      return;
+    }
+    if (!isDown || event.repeat) return;
+
+    let input: DebugInputEvent | undefined;
+    if (key === "1") input = { type: "activate_skill", slot: 0 };
+    if (key === "2") input = { type: "activate_skill", slot: 1 };
+    if (key === " " || key === "space" || key === "escape") {
+      input = { type: "toggle_pause" };
+    }
+    if (!input) return;
+    event.preventDefault();
+    for (const listener of this.debugInputListeners) listener(input);
+  }
+
+  private emitMovement(): void {
+    const x = Number(this.pressedMovementKeys.has("d") || this.pressedMovementKeys.has("arrowright")) -
+      Number(this.pressedMovementKeys.has("a") || this.pressedMovementKeys.has("arrowleft"));
+    const y = Number(this.pressedMovementKeys.has("s") || this.pressedMovementKeys.has("arrowdown")) -
+      Number(this.pressedMovementKeys.has("w") || this.pressedMovementKeys.has("arrowup"));
+    const length = Math.hypot(x, y);
+    const input: DebugInputEvent = {
+      type: "movement",
+      x: length > 1 ? x / length : x,
+      y: length > 1 ? y / length : y,
+    };
+    for (const listener of this.debugInputListeners) listener(input);
+  }
+
+  private readonly clearPressedMovementKeys = (): void => {
+    if (this.pressedMovementKeys.size === 0) return;
+    this.pressedMovementKeys.clear();
+    this.emitMovement();
+  };
+
+  private readonly handleVisibilityChange = (): void => {
+    const hidden = document.hidden;
+    if (hidden) this.clearPressedMovementKeys();
+    const listeners = hidden ? this.hideListeners : this.showListeners;
+    for (const listener of listeners) listener();
+  };
+}
+
+function isMovementKey(key: string): boolean {
+  return key === "w" || key === "a" || key === "s" || key === "d" ||
+    key === "arrowup" || key === "arrowleft" || key === "arrowdown" || key === "arrowright";
 }

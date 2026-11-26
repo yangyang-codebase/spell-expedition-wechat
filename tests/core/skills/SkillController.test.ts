@@ -92,16 +92,16 @@ describe("active skill controller", () => {
 
     expect(controller.activate("s_holy")).toBe(true);
     const afterHoly = stats.currentHp / stats.maxHp;
-    expect(stats.maxHp).toBe(baseMaxHp * (1 + 2.4));
+    expect(stats.maxHp).toBe(baseMaxHp * (1 + 1.2));
 
     expect(controller.activate("s_life")).toBe(true);
-    expect(stats.maxHp).toBe(baseMaxHp * (1 + 2.4 + 2));
+    expect(stats.maxHp).toBe(baseMaxHp * (1 + 1.2 + 1));
     expect(stats.currentHp).toBe(Math.ceil(afterHoly * stats.maxHp));
 
     controller.update(30);
     expect(controller.getStatus("s_holy")?.phase).toBe("cooldown");
     expect(controller.getStatus("s_life")?.phase).toBe("active");
-    expect(stats.maxHp).toBe(baseMaxHp * 3);
+    expect(stats.maxHp).toBe(baseMaxHp * 2);
     expect(stats.currentHp).toBeGreaterThanOrEqual(1);
 
     controller.update(15);
@@ -128,7 +128,7 @@ describe("active skill controller", () => {
     expect(plantEvent.plants.every((plant) => plant.radiusMultiplier === 1.8)).toBe(true);
     const mergedDamage = plantEvent.plants.reduce((total, plant) => total + plant.damagePerHit, 0);
     const thirtySeparatePlantDamage =
-      30 * (stats.maxHp * (30 * 2) / 100);
+      30 * (stats.maxHp * (30 * 1) / 100);
     expect(mergedDamage).toBeCloseTo(thirtySeparatePlantDamage);
     expect(plantEvent.plants.every((plant) => plant.invincible)).toBe(true);
   });
@@ -137,15 +137,16 @@ describe("active skill controller", () => {
     const { stats, controller } = createController(4, 100);
     selectSkill(controller, "s_holy");
     expect(controller.activate("s_holy")).toBe(true);
+    stats.setCurrentHp(1);
     const healthBeforeHit = stats.currentHp;
 
     const hit = controller.resolveDirectWeaponHit(100);
-    expect(hit).toEqual({ healingApplied: 20, reflectionLayerAdded: true });
+    expect(hit).toEqual({ healingApplied: 10, reflectionLayerAdded: true });
     const healthAfterDirectHit = stats.currentHp;
     expect(healthAfterDirectHit).toBeGreaterThan(healthBeforeHit);
-    expect(stats.stats.incomingDamageMultiplier).toBeCloseTo(0.1);
-    expect(controller.resolveReflectionDamage("normal")).toBeCloseTo(stats.maxHp * 0.05);
-    expect(controller.resolveReflectionDamage("boss")).toBeCloseTo(stats.maxHp * 0.05 * 0.2);
+    expect(stats.stats.incomingDamageMultiplier).toBeCloseTo(0.55);
+    expect(controller.resolveReflectionDamage("normal")).toBeCloseTo(stats.maxHp * 0.025);
+    expect(controller.resolveReflectionDamage("boss")).toBeCloseTo(stats.maxHp * 0.025 * 0.2);
     expect(stats.currentHp).toBe(healthAfterDirectHit);
 
     expect(controller.resolveDirectWeaponHit(100).reflectionLayerAdded).toBe(false);
@@ -154,7 +155,7 @@ describe("active skill controller", () => {
     controller.update(0.01);
     expect(controller.resolveDirectWeaponHit(100).reflectionLayerAdded).toBe(true);
     expect(controller.getStatus("s_holy")?.reflectionLayers).toBe(2);
-    expect(controller.resolveReflectionDamage("boss")).toBeCloseTo(stats.maxHp * 0.05 * 2 * 0.2);
+    expect(controller.resolveReflectionDamage("boss")).toBeCloseTo(stats.maxHp * 0.025 * 2 * 0.2);
   });
 
   it("reduces plant Boss damage and caps their combined healing each second", () => {
@@ -167,15 +168,15 @@ describe("active skill controller", () => {
     const firstHit = controller.resolvePlantHit(1000, "normal");
     const secondHit = controller.resolvePlantHit(1000, "normal");
     expect(firstHit.damage).toBe(1000);
-    expect(firstHit.healingApplied).toBe(maxHp * 0.25);
+    expect(firstHit.healingApplied).toBe(maxHp * 0.125);
     expect(secondHit.healingApplied).toBe(0);
-    expect(stats.currentHp).toBe(1 + maxHp * 0.25);
+    expect(stats.currentHp).toBe(1 + maxHp * 0.125);
 
     controller.update(1);
     stats.setCurrentHp(1);
     const bossHit = controller.resolvePlantHit(1000, "boss");
     expect(bossHit.damage).toBe(150);
-    expect(bossHit.healingApplied).toBe(maxHp * 0.25);
-    expect(bossHit.healingApplied).toBeLessThanOrEqual(maxHp * 0.25);
+    expect(bossHit.healingApplied).toBe(maxHp * 0.125);
+    expect(bossHit.healingApplied).toBeLessThanOrEqual(maxHp * 0.125);
   });
 });

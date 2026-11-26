@@ -7,7 +7,7 @@
     { "id": "t_atk", "name": "基础攻击", "bonusPerLevel": 10, "valueUnit": "percent" },
     { "id": "t_spd", "name": "移动速度", "bonusPerLevel": 5, "valueUnit": "percent" },
     { "id": "t_pickup", "name": "拾取范围", "bonusPerLevel": 15, "valueUnit": "percent" },
-    { "id": "t_luck", "name": "初始幸运", "bonusPerLevel": 5, "valueUnit": "luck_points" }
+    { "id": "t_luck", "name": "初始幸运", "bonusPerLevel": 1, "valueUnit": "luck_points" }
   ],
   "save": {
     "storageKey": "black_rogue_save_v1",

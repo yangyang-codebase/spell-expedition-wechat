@@ -1,9 +1,12 @@
 import type {
   CanvasSurface,
+  DebugInputListener,
   IPlatformAdapter,
   LifecycleListener,
   SafeAreaRect,
   ScreenInfo,
+  UiPointerEvent,
+  UiPointerListener,
 } from "./IPlatformAdapter";
 import { clampDevicePixelRatio } from "./geometry";
 
@@ -16,6 +19,20 @@ interface WeChatWindowInfo {
   readonly statusBarHeight?: number;
   readonly safeArea?: { readonly y?: number; readonly top?: number };
 }
+
+interface WeChatTouchPoint {
+  readonly identifier?: number;
+  readonly clientX?: number;
+  readonly clientY?: number;
+  readonly x?: number;
+  readonly y?: number;
+}
+
+interface WeChatTouchEvent {
+  readonly changedTouches?: readonly WeChatTouchPoint[];
+}
+
+type WeChatTouchListener = (event: WeChatTouchEvent) => void;
 
 interface WeChatCanvasSurface {
   width: number;
@@ -32,6 +49,10 @@ interface WeChatApi {
   onHide?(listener: LifecycleListener): void;
   onShow?(listener: LifecycleListener): void;
   onWindowResize?(listener: LifecycleListener): void;
+  onTouchStart?(listener: WeChatTouchListener): void;
+  onTouchMove?(listener: WeChatTouchListener): void;
+  onTouchEnd?(listener: WeChatTouchListener): void;
+  onTouchCancel?(listener: WeChatTouchListener): void;
   getStorageSync?<Value>(key: string): Value;
   setStorageSync?<Value>(key: string, value: Value): void;
   vibrateShort?(options?: { type?: "heavy" | "medium" | "light" }): void;
@@ -44,6 +65,7 @@ export class WeChatAdapter implements IPlatformAdapter {
   private readonly context: CanvasRenderingContext2D;
   private readonly hideListeners = new Set<LifecycleListener>();
   private readonly showListeners = new Set<LifecycleListener>();
+  private readonly pointerListeners = new Set<UiPointerListener>();
   private screenInfo: ScreenInfo;
 
   constructor(private readonly api: WeChatApi) {
@@ -59,6 +81,10 @@ export class WeChatAdapter implements IPlatformAdapter {
 
     api.onHide?.(() => this.emitLifecycle(this.hideListeners));
     api.onShow?.(() => this.emitLifecycle(this.showListeners));
+    api.onTouchStart?.((event) => this.emitTouchEvents(event, "down"));
+    api.onTouchMove?.((event) => this.emitTouchEvents(event, "move"));
+    api.onTouchEnd?.((event) => this.emitTouchEvents(event, "up"));
+    api.onTouchCancel?.((event) => this.emitTouchEvents(event, "cancel"));
     api.onWindowResize?.(() => {
       this.screenInfo = this.readScreenInfo();
       this.applyCanvasSize();
@@ -94,6 +120,15 @@ export class WeChatAdapter implements IPlatformAdapter {
   onShow(listener: LifecycleListener): () => void {
     this.showListeners.add(listener);
     return () => this.showListeners.delete(listener);
+  }
+
+  onPointerEvent(listener: UiPointerListener): () => void {
+    this.pointerListeners.add(listener);
+    return () => this.pointerListeners.delete(listener);
+  }
+
+  onDebugInput(_listener: DebugInputListener): () => void {
+    return () => undefined;
   }
 
   getLocalValue<Value>(key: string): Value | null {
@@ -187,6 +222,21 @@ export class WeChatAdapter implements IPlatformAdapter {
   private emitLifecycle(listeners: ReadonlySet<LifecycleListener>): void {
     for (const listener of listeners) {
       listener();
+    }
+  }
+
+  private emitTouchEvents(event: WeChatTouchEvent, type: UiPointerEvent["type"]): void {
+    for (const [index, touch] of (event.changedTouches ?? []).entries()) {
+      const x = touch.clientX ?? touch.x;
+      const y = touch.clientY ?? touch.y;
+      if (x === undefined || y === undefined) continue;
+      const pointerEvent: UiPointerEvent = {
+        type,
+        pointerId: touch.identifier ?? index,
+        x,
+        y,
+      };
+      for (const listener of this.pointerListeners) listener(pointerEvent);
     }
   }
 }

@@ -1,4 +1,4 @@
 import { getWeChatApi, WeChatAdapter } from "./platform/WeChatAdapter";
-import { startValidationShell } from "./shell/startValidationShell";
+import { GameController } from "./game";
 
-startValidationShell(new WeChatAdapter(getWeChatApi()));
+new GameController(new WeChatAdapter(getWeChatApi())).start();

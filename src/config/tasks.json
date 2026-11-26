@@ -40,7 +40,7 @@
     "chestChoiceCount": 3,
     "chestChoiceGuarantee": "unmaxed_weapon_or_epic_or_legendary_buff",
     "healPct": 30,
-    "temporaryLuckBonus": 10,
+    "temporaryLuckBonus": 3,
     "extraMetaGold": true,
     "timeoutPenalty": "none",
     "edgeDirectionArrow": true

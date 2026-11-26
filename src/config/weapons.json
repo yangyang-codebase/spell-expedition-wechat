@@ -1,6 +1,6 @@
 {
   "initialWeaponId": "w_missile",
-  "upgradePoolWeaponIds": ["w_missile", "w_orbs", "w_pulse", "w_meteor", "w_sword", "w_beam"],
+  "upgradePoolWeaponIds": ["w_missile", "w_fireball", "w_pulse", "w_meteor", "w_sword", "w_beam"],
   "levelCap": 4,
   "growth": {
     "damageMultiplierPerLevel": 2,
@@ -21,15 +21,39 @@
       "visual": "发光棱形飞镖与短拖尾"
     },
     {
-      "id": "w_orbs",
-      "name": "星轨法球",
-      "mechanic": "两颗法球绕身匀速旋转并碰撞击退",
-      "baseDamage": 22,
-      "attackMode": "continuous_collision",
-      "knockbackOnCollision": true,
-      "initialOrbCount": 2,
-      "size": { "kind": "diameter", "basePx": 10, "orbitDistancePx": 65 },
-      "visual": "虚线轨与脉冲光球"
+      "id": "w_fireball",
+      "name": "烈焰火球",
+      "mechanic": "周期直线发射，命中首个敌人或魔力水晶后造成范围爆炸",
+      "baseDamage": 32,
+      "attackIntervalSec": 1.4,
+      "attackMode": "linear_projectile_explosion",
+      "projectileSpeedPxPerSec": 380,
+      "projectileRadiusPx": 10,
+      "maxRangePx": 900,
+      "explosionVisualDurationSec": 0.35,
+      "fireballVisual": {
+        "trailLengthProjectileRadiusRatio": 4,
+        "trailOuterWidthProjectileRadiusRatio": 1.4,
+        "trailInnerWidthProjectileRadiusRatio": 0.65,
+        "trailOuterAlpha": 0.72,
+        "trailInnerAlpha": 0.9,
+        "projectileSpriteScale": 3,
+        "explosionFillAlpha": 0.24,
+        "explosionMinimumRadiusRatio": 0.16,
+        "explosionOuterRingWidthPx": 4,
+        "explosionInnerRingWidthPx": 1.5,
+        "explosionInnerRadiusRatio": 0.72,
+        "spriteColor": "#ff6b2d",
+        "spriteCoreColor": "#fff1bd",
+        "spriteDetailColor": "#ffd27b",
+        "trailOuterColor": "#b52e19",
+        "trailInnerColor": "#ff7b31",
+        "explosionFillColor": "#ff4f20",
+        "explosionOuterColor": "#ff6a32",
+        "explosionInnerColor": "#fff0b2"
+      },
+      "size": { "kind": "explosion_radius", "basePx": 54 },
+      "visual": "暗橙亮芯火球与火尾拖曳，命中后扩散橙红爆裂环"
     },
     {
       "id": "w_pulse",
@@ -55,8 +79,23 @@
       "mechanic": "朝移动方向或最近怪物挥出扇形穿透斩",
       "baseDamage": 42,
       "attackIntervalSec": 1.5,
+      "slashArcDeg": 120,
+      "swordVisual": {
+        "fillColor": "#249fc4",
+        "innerFillColor": "#b5f4ff",
+        "outerBladeColor": "#efffff",
+        "innerBladeColor": "#60dfff",
+        "fillAlphaPct": 18,
+        "innerFillAlphaPct": 24,
+        "innerRadiusRatio": 0.58,
+        "outerBladeAlphaPct": 90,
+        "outerBladeWidthRatio": 0.13,
+        "innerBladeAlphaPct": 58,
+        "innerBladeRadiusRatio": 0.94,
+        "innerBladeWidthRatio": 0.045
+      },
       "size": { "kind": "slash_radius", "basePx": 90 },
-      "visual": "弯月高亮刀光弧线"
+      "visual": "半透明实心扇形与高亮弯月刀光"
     },
     {
       "id": "w_beam",

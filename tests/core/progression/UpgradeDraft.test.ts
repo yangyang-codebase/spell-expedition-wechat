@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buffs as buffsConfig, tasks } from "../../../src/config";
 import { SeededRng } from "../../../src/core/engine";
 import { UpgradeDraft } from "../../../src/core/progression";
+import { calculatePlayerStats } from "../../../src/core/stats";
 import { WeaponInventory } from "../../../src/core/weapons";
 
 function createDraft(seed: number) {
@@ -51,7 +52,7 @@ describe("weapon and Buff upgrade drafts", () => {
 
   it("offers only Buffs after all weapons reach level 4", () => {
     const { inventory, draft } = createDraft(24);
-    for (const weaponId of ["w_missile", "w_orbs", "w_pulse", "w_meteor", "w_sword", "w_beam"]) {
+    for (const weaponId of ["w_missile", "w_fireball", "w_pulse", "w_meteor", "w_sword", "w_beam"]) {
       while ((inventory.getOwnedLevel(weaponId) ?? 0) < 4) {
         inventory.applyUpgrade(weaponId);
       }
@@ -65,7 +66,7 @@ describe("weapon and Buff upgrade drafts", () => {
 
   it("guarantees an unmaxed weapon or an epic/legendary Buff in treasure offers", () => {
     const { draft } = createDraft(43);
-    for (const luck of [0, 100]) {
+    for (const luck of [0, 30]) {
       const offer = draft.createTreasureOffer(luck);
       expect(offer).toHaveLength(tasks.rewards.chestChoiceCount);
       expect(new Set(offer.map(({ cardId }) => cardId)).size).toBe(offer.length);
@@ -109,16 +110,59 @@ describe("weapon and Buff upgrade drafts", () => {
     expect(draft.selectCard(buffCard.cardId).kind).toBe("unavailable");
   });
 
+  it("stops offering capped critical, movement, and luck Buffs using permanent stats", () => {
+    const { draft } = createDraft(20261127);
+    const permanentStats = calculatePlayerStats({
+      playerLevel: 1,
+      talentLevels: { t_spd: 5, t_luck: 5 },
+      buffs: [
+        { id: "b_crit", rarity: "legendary", stacks: 3 },
+        { id: "b_spd", rarity: "legendary", stacks: 9 },
+        { id: "b_luck", rarity: "legendary", stacks: 3 },
+      ],
+    });
+    const offer = draft.createStandardOffer(4, permanentStats.luck, permanentStats);
+    const offeredBuffIds = offer.flatMap((card) => card.type === "buff" ? [card.buffId] : []);
+
+    expect(offeredBuffIds).not.toContain("b_crit");
+    expect(offeredBuffIds).not.toContain("b_spd");
+    expect(offeredBuffIds).not.toContain("b_luck");
+  });
+
+  it("uses the configured maximum luck for rarity weighting", () => {
+    const { draft } = createDraft(20261128);
+
+    expect(draft.getRarityDistribution(0)).toEqual({
+      common: 0.6,
+      rare: 0.25,
+      epic: 0.12,
+      legendary: 0.03,
+    });
+    expect(draft.getRarityDistribution(30)).toEqual({
+      common: 0.3,
+      rare: 0.3,
+      epic: 0.27,
+      legendary: 0.13,
+    });
+  });
+
   it("matches weapon and rarity rates over 10,000 fixed-seed offers", () => {
     const offerCount = 10_000;
+    const measuredRates: {
+      luck: number;
+      weaponOffers: number;
+      weaponRatePct: number;
+      rarityRatesPct: Record<string, number>;
+    }[] = [];
 
-    for (const luck of [0, 100]) {
+    for (const luck of [0, 30]) {
       const { draft } = createDraft(luck === 0 ? 20261125 : 20261126);
+      const stats = calculatePlayerStats({ playerLevel: 4, temporaryLuckBonus: luck });
       let offersWithWeapon = 0;
       let totalBuffCards = 0;
       const counts = rarityCounts();
       for (let offerIndex = 0; offerIndex < offerCount; offerIndex += 1) {
-        const offer = draft.createStandardOffer(4, luck);
+        const offer = draft.createStandardOffer(4, stats.luck, stats);
         offersWithWeapon += Number(offer.some((card) => card.type === "weapon"));
         for (const card of offer) {
           if (card.type === "buff") {
@@ -129,12 +173,20 @@ describe("weapon and Buff upgrade drafts", () => {
       }
 
       const weaponRate = offersWithWeapon / offerCount;
+      measuredRates.push({
+        luck,
+        weaponOffers: offersWithWeapon,
+        weaponRatePct: weaponRate * 100,
+        rarityRatesPct: Object.fromEntries(
+          Object.entries(counts).map(([rarity, count]) => [rarity, count / totalBuffCards * 100]),
+        ),
+      });
       const expectedDistribution = draft.getRarityDistribution(luck);
       const selection = buffsConfig.cardSelection;
-      const noWeaponProbability = Math.pow(
-        selection.buffWeightPct / (selection.weaponWeightPct + selection.buffWeightPct),
-        selection.offerChoiceCount,
-      );
+      const luckRatio = luck / 30;
+      const noWeaponProbability =
+        (selection.buffWeightPct - selection.weaponWeightBonusAtMaxLuckPct * luckRatio) /
+        (selection.weaponWeightPct + selection.buffWeightPct);
       const pityCycleLength = Array.from(
         { length: selection.pityAfterConsecutiveMisses + 1 },
         (_, missCount) => Math.pow(noWeaponProbability, missCount),
@@ -153,5 +205,6 @@ describe("weapon and Buff upgrade drafts", () => {
       }
 
     }
+    console.warn("EP09 10,000-offer weapon rate", JSON.stringify(measuredRates));
   });
 });

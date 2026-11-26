@@ -1,9 +1,50 @@
 import { describe, expect, it } from "vitest";
+import { game } from "../../../src/config";
 import { UiInputController } from "../../../src/renderer/ui/UiInputController";
 import { UiRenderer } from "../../../src/renderer/ui/UiRenderer";
 import { createMockContext, createResult, createSnapshot, createViewport } from "./testSupport";
 
 describe("UI renderer", () => {
+  it("shows all six weapon short names and levels in the compact HUD", () => {
+    const labels: string[] = [];
+    const main = createMockContext((method, args) => {
+      if (method === "fillText") labels.push(String(args[0]));
+    });
+    const renderer = new UiRenderer(main.context, createViewport());
+    const weapons = [
+      ["w_missile", 1], ["w_fireball", 2], ["w_pulse", 3],
+      ["w_meteor", 4], ["w_sword", 1], ["w_beam", 2],
+    ] as const;
+    renderer.render(createSnapshot({
+      weapons: weapons.map(([weaponId, level]) => ({
+        weaponId,
+        level,
+        position: { x: 600, y: 600 },
+        sizePx: 12,
+        damageMultiplier: 2 ** (level - 1),
+      })),
+    }), new UiInputController());
+
+    expect(labels).toEqual(expect.arrayContaining(["飞弹1", "火球2", "脉冲3", "陨星4", "巨剑1", "射线2"]));
+  });
+
+  it("switches the HUD timer from Boss countdown to Boss battle and keeps survival time", () => {
+    const labels: string[] = [];
+    const main = createMockContext((method, args) => {
+      if (method === "fillText") labels.push(String(args[0]));
+    });
+    const renderer = new UiRenderer(main.context, createViewport());
+    const input = new UiInputController();
+
+    renderer.render(createSnapshot({ elapsedSeconds: game.finalBossSpawnSec - 30 }), input);
+    renderer.render(createSnapshot({ elapsedSeconds: game.finalBossSpawnSec + 1 }), input);
+
+    expect(labels).toContain("Boss 0:30");
+    expect(labels).toContain("BOSS 战");
+    expect(labels).toContain("击杀 —   生存 7:00");
+    expect(labels).toContain("击杀 —   生存 7:31");
+  });
+
   it("renders every battle and modal state without errors or real-time shadow blur", () => {
     const invalidRectangles: string[] = [];
     const main = createMockContext((method, args) => {

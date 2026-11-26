@@ -2,6 +2,7 @@
   "cardSelection": {
     "weaponWeightPct": 22,
     "buffWeightPct": 78,
+    "weaponWeightBonusAtMaxLuckPct": 18,
     "offerChoiceCount": 3,
     "maxWeaponCardsPerOffer": 1,
     "weaponGuaranteedByPlayerLevel": 3,
@@ -16,11 +17,24 @@
     "legendary": 3
   },
   "luckRarityFormula": {
-    "luckDivisor": 100,
-    "common": { "base": 60, "luckCoefficient": -30, "minimum": 15 },
-    "rare": { "base": 25, "luckCoefficient": 5 },
-    "epic": { "base": 12, "luckCoefficient": 15 },
-    "legendary": { "base": 3, "luckCoefficient": 10 },
+    "luckDivisor": 30,
+    "common": {
+      "base": 60,
+      "luckCoefficient": -30,
+      "minimum": 15
+    },
+    "rare": {
+      "base": 25,
+      "luckCoefficient": 5
+    },
+    "epic": {
+      "base": 12,
+      "luckCoefficient": 15
+    },
+    "legendary": {
+      "base": 3,
+      "luckCoefficient": 10
+    },
     "normalization": "normalize_weights_to_total"
   },
   "limits": {
@@ -29,7 +43,13 @@
     "attackSpeedOverflowDamageFormula": "1 + delta",
     "critRateCapPct": 100,
     "critRateOverflowConversion": "one_to_one_crit_damage",
-    "moveSpeedBonusCapPct": 100,
+    "moveSpeedBonusCapPct": 300,
+    "maxLuck": 30,
+    "cardStopThresholds": {
+      "b_crit": 91,
+      "b_spd": 400,
+      "b_luck": 30
+    },
     "cooldownReductionCapPct": 40,
     "minimumActiveSkillCooldownSec": 27
   },
@@ -38,70 +58,132 @@
       "id": "b_dmg",
       "name": "全局伤害",
       "valueUnit": "percent",
-      "rarityValues": { "common": 12, "rare": 20, "epic": 32, "legendary": 50 },
+      "rarityValues": {
+        "common": 18,
+        "rare": 32,
+        "epic": 50,
+        "legendary": 80
+      },
       "rule": "multiplies_damage_of_all_weapons"
+    },
+    {
+      "id": "b_atk",
+      "name": "攻击力",
+      "valueUnit": "percent",
+      "rarityValues": {
+        "common": 20,
+        "rare": 35,
+        "epic": 55,
+        "legendary": 85
+      },
+      "rule": "multiplies_independently_with_global_damage_bonus"
     },
     {
       "id": "b_aspd",
       "name": "攻击速度",
       "valueUnit": "percent",
-      "rarityValues": { "common": 10, "rare": 18, "epic": 28, "legendary": 42 },
+      "rarityValues": {
+        "common": 14,
+        "rare": 24,
+        "epic": 38,
+        "legendary": 55
+      },
       "rule": "shortens_attack_intervals_and_uses_global_overflow_limit"
     },
     {
       "id": "b_crit",
       "name": "暴击率",
       "valueUnit": "percent",
-      "rarityValues": { "common": 5, "rare": 9, "epic": 14, "legendary": 22 },
+      "rarityValues": {
+        "common": 7,
+        "rare": 12,
+        "epic": 18,
+        "legendary": 28
+      },
       "rule": "crit_rate_over_100_percent_converts_one_to_one_to_crit_damage"
     },
     {
       "id": "b_cdmg",
       "name": "暴击伤害",
       "valueUnit": "percent",
-      "rarityValues": { "common": 20, "rare": 35, "epic": 55, "legendary": 85 },
+      "rarityValues": {
+        "common": 28,
+        "rare": 48,
+        "epic": 75,
+        "legendary": 115
+      },
       "rule": "adds_to_critical_damage_multiplier"
     },
     {
       "id": "b_hp",
       "name": "最大生命",
       "valueUnit": "percent",
-      "rarityValues": { "common": 20, "rare": 35, "epic": 55, "legendary": 85 },
+      "rarityValues": {
+        "common": 12,
+        "rare": 20,
+        "epic": 32,
+        "legendary": 50
+      },
       "rule": "adds_to_base_health_multiplier_and_heals_by_the_same_ratio"
     },
     {
       "id": "b_regen",
       "name": "生命回复",
       "valueUnit": "hp_per_second",
-      "rarityValues": { "common": 2, "rare": 4, "epic": 7, "legendary": 12 },
+      "rarityValues": {
+        "common": 2,
+        "rare": 4,
+        "epic": 7,
+        "legendary": 12
+      },
       "rule": "restores_a_fixed_amount_each_second"
     },
     {
       "id": "b_spd",
       "name": "移动速度",
       "valueUnit": "percent",
-      "rarityValues": { "common": 8, "rare": 14, "epic": 22, "legendary": 32 },
+      "rarityValues": {
+        "common": 8,
+        "rare": 14,
+        "epic": 22,
+        "legendary": 32
+      },
       "rule": "uses_global_move_speed_bonus_cap"
     },
     {
       "id": "b_pickup",
       "name": "拾取范围",
       "valueUnit": "percent",
-      "rarityValues": { "common": 25, "rare": 45, "epic": 70, "legendary": 110 },
+      "rarityValues": {
+        "common": 25,
+        "rare": 45,
+        "epic": 70,
+        "legendary": 110
+      },
       "rule": "increases_experience_orb_attraction_radius"
     },
     {
       "id": "b_luck",
       "name": "幸运值",
       "valueUnit": "luck_points",
-      "rarityValues": { "common": 10, "rare": 18, "epic": 30, "legendary": 50 },
+      "rarityValues": {
+        "common": 2,
+        "rare": 4,
+        "epic": 6,
+        "legendary": 10
+      },
       "rule": "improves_high_rarity_and_valuable_drop_chances"
     },
     {
       "id": "b_cdr",
       "name": "技能极速",
       "valueUnit": "percent",
-      "rarityValues": { "common": -5, "rare": -9, "epic": -14, "legendary": -20 },
+      "rarityValues": {
+        "common": -5,
+        "rare": -9,
+        "epic": -14,
+        "legendary": -20
+      },
       "rule": "shortens_active_skill_cooldown_with_global_limits"
     }
   ]

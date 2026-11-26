@@ -1,9 +1,9 @@
+import { waves, weapons } from "../../config";
 import { SeededRng } from "../engine";
 import type { PlayerStatsSnapshot } from "../stats";
 import { WeaponInventory, type WeaponId, type WeaponStats } from "./WeaponInventory";
 
 const PERCENT_DENOMINATOR = 100;
-const RADIANS_PER_CIRCLE = Math.PI * 2;
 
 export interface Vector2 {
   readonly x: number;
@@ -28,28 +28,37 @@ export interface WeaponFrameContext {
   readonly movementDirection?: Vector2;
   readonly arenaBounds: ArenaBounds;
   readonly targets: readonly CombatTarget[];
+  readonly visibleBounds?: ArenaBounds;
+  readonly onCast?: (cast: WeaponCast) => void;
+}
+
+export interface WeaponCast {
+  readonly weaponId: WeaponId;
+  readonly attackKind: "fireball" | "pulse" | "meteor" | "sword" | "beam";
+  readonly origin: Vector2;
+  readonly targetPosition: Vector2;
+  readonly sizePx: number;
+  readonly durationSeconds: number;
+  readonly damage?: number;
+  readonly critical?: boolean;
+  readonly projectileRadiusPx?: number;
+  readonly projectileSpeedPxPerSec?: number;
 }
 
 export interface WeaponKinematics {
   readonly missileSpeedPxPerSec: number;
-  readonly orbAngularSpeedRadPerSec: number;
-  readonly orbTargetHitCooldownSec: number;
   readonly pulseExpansionSpeedPxPerSec: number;
-  readonly swordArcRadians: number;
   readonly beamDensityRadiusPx: number;
 }
 
 /** Motion-only tuning defaults. Configured damage, attack intervals, and sizes stay authoritative. */
 export const DEFAULT_WEAPON_KINEMATICS: WeaponKinematics = Object.freeze({
   missileSpeedPxPerSec: 480,
-  orbAngularSpeedRadPerSec: 1.2,
-  orbTargetHitCooldownSec: 0.5,
   pulseExpansionSpeedPxPerSec: 320,
-  swordArcRadians: Math.PI / 2,
   beamDensityRadiusPx: 120,
 });
 
-export type WeaponAttackKind = "missile" | "orb" | "pulse" | "meteor" | "sword" | "beam";
+export type WeaponAttackKind = "missile" | "fireball" | "pulse" | "meteor" | "sword" | "beam";
 
 export interface WeaponDamageEvent {
   readonly weaponId: WeaponId;
@@ -68,9 +77,8 @@ type CombatStats = Pick<
 
 export class WeaponCombatSystem {
   private readonly cooldownRemaining = new Map<WeaponId, number>();
-  private readonly orbHitCooldownRemaining = new Map<string, number>();
-  private orbAngleRad = 0;
   private readonly kinematics: WeaponKinematics;
+  private readonly swordArcRadians: number;
 
   constructor(
     private readonly inventory: WeaponInventory,
@@ -78,6 +86,11 @@ export class WeaponCombatSystem {
     kinematics: Partial<WeaponKinematics> = {},
   ) {
     this.kinematics = { ...DEFAULT_WEAPON_KINEMATICS, ...kinematics };
+    const swordDefinition = weapons.weapons.find(({ id }) => id === "w_sword");
+    if (swordDefinition?.slashArcDeg === undefined) {
+      throw new Error("Sword slash angle is missing from configuration");
+    }
+    this.swordArcRadians = swordDefinition.slashArcDeg * Math.PI / 180;
     this.validateKinematics();
   }
 
@@ -92,9 +105,6 @@ export class WeaponCombatSystem {
     }
 
     const targets = [...context.targets].sort((left, right) => left.id.localeCompare(right.id));
-    this.advanceOrbHitCooldowns(deltaSeconds);
-    this.orbAngleRad = (this.orbAngleRad + this.kinematics.orbAngularSpeedRadPerSec * deltaSeconds)
-      % RADIANS_PER_CIRCLE;
 
     const events: WeaponDamageEvent[] = [];
     const ownedWeapons = [...this.inventory.weapons].sort((left, right) =>
@@ -103,10 +113,6 @@ export class WeaponCombatSystem {
 
     for (const instance of ownedWeapons) {
       const weaponStats = this.inventory.getWeaponStats(instance.weaponId);
-      if (instance.weaponId === "w_orbs") {
-        this.resolveOrbs(stats, context.playerPosition, targets, weaponStats, events);
-        continue;
-      }
       if (weaponStats.attackIntervalSec === undefined) {
         continue;
       }
@@ -143,11 +149,14 @@ export class WeaponCombatSystem {
       case "w_missile":
         this.resolveMissile(stats, context.playerPosition, targets, weaponStats, events);
         return;
+      case "w_fireball":
+        this.resolveFireball(stats, context, targets, weaponStats);
+        return;
       case "w_pulse":
-        this.resolvePulse(stats, context.playerPosition, targets, weaponStats, events);
+        this.resolvePulse(stats, context, targets, weaponStats, events);
         return;
       case "w_meteor":
-        this.resolveMeteor(stats, targets, weaponStats, events);
+        this.resolveMeteor(stats, context, targets, weaponStats, events);
         return;
       case "w_sword":
         this.resolveSword(stats, context, targets, weaponStats, events);
@@ -155,9 +164,43 @@ export class WeaponCombatSystem {
       case "w_beam":
         this.resolveBeam(stats, context, targets, weaponStats, events);
         return;
-      case "w_orbs":
-        return;
     }
+  }
+
+  private resolveFireball(
+    stats: CombatStats,
+    context: WeaponFrameContext,
+    targets: readonly CombatTarget[],
+    weaponStats: WeaponStats,
+  ): void {
+    const speed = weaponStats.projectileSpeedPxPerSec;
+    const projectileRadius = weaponStats.projectileRadiusPx;
+    const maxRange = weaponStats.maxRangePx;
+    if (speed === undefined || projectileRadius === undefined || maxRange === undefined) return;
+
+    const nearest = nearestTarget(context.playerPosition, targets);
+    const fallbackDirection = context.movementDirection ?? { x: 1, y: 0 };
+    const direction = normalize(
+      nearest ? subtract(nearest.position, context.playerPosition) : fallbackDirection,
+    );
+    const critical = this.rng.nextFloat() < stats.critRatePct / PERCENT_DENOMINATOR;
+    const damage = weaponStats.damage * stats.finalDamageMultiplier *
+      (critical ? stats.critDamagePct / PERCENT_DENOMINATOR : 1);
+    context.onCast?.({
+      weaponId: "w_fireball",
+      attackKind: "fireball",
+      origin: context.playerPosition,
+      targetPosition: {
+        x: context.playerPosition.x + direction.x * maxRange,
+        y: context.playerPosition.y + direction.y * maxRange,
+      },
+      sizePx: weaponStats.sizePx,
+      durationSeconds: maxRange / speed,
+      damage,
+      critical,
+      projectileRadiusPx: projectileRadius,
+      projectileSpeedPxPerSec: speed,
+    });
   }
 
   private resolveMissile(
@@ -184,58 +227,23 @@ export class WeaponCombatSystem {
     );
   }
 
-  private resolveOrbs(
-    stats: CombatStats,
-    playerPosition: Vector2,
-    targets: readonly CombatTarget[],
-    weaponStats: WeaponStats,
-    events: WeaponDamageEvent[],
-  ): void {
-    const orbCount = weaponStats.initialOrbCount ?? 0;
-    const orbitDistance = weaponStats.orbitDistancePx ?? 0;
-    const orbCollisionRadius = weaponStats.sizePx / 2;
-    for (let orbIndex = 0; orbIndex < orbCount; orbIndex += 1) {
-      const angle = this.orbAngleRad + (RADIANS_PER_CIRCLE * orbIndex) / orbCount;
-      const orbPosition = {
-        x: playerPosition.x + Math.cos(angle) * orbitDistance,
-        y: playerPosition.y + Math.sin(angle) * orbitDistance,
-      };
-
-      for (const target of targets) {
-        if (
-          distanceBetween(orbPosition, target.position) >
-          orbCollisionRadius + target.radiusPx
-        ) {
-          continue;
-        }
-        const cooldownKey = `${weaponStats.weaponId}:${target.id}`;
-        if ((this.orbHitCooldownRemaining.get(cooldownKey) ?? 0) > 0) {
-          continue;
-        }
-        events.push(
-          this.createDamageEvent(
-            weaponStats.weaponId,
-            "orb",
-            target,
-            weaponStats.damage,
-            stats,
-          ),
-        );
-        this.orbHitCooldownRemaining.set(
-          cooldownKey,
-          this.kinematics.orbTargetHitCooldownSec / stats.attackSpeedMultiplier,
-        );
-      }
-    }
-  }
-
   private resolvePulse(
     stats: CombatStats,
-    playerPosition: Vector2,
+    context: WeaponFrameContext,
     targets: readonly CombatTarget[],
     weaponStats: WeaponStats,
     events: WeaponDamageEvent[],
   ): void {
+    const playerPosition = context.playerPosition;
+    context.onCast?.({
+      weaponId: "w_pulse",
+      attackKind: "pulse",
+      origin: playerPosition,
+      targetPosition: playerPosition,
+      sizePx: weaponStats.sizePx,
+      durationSeconds: weaponStats.sizePx / this.kinematics.pulseExpansionSpeedPxPerSec +
+        waves.simulation.pulseVisualAfterglowSec,
+    });
     for (const target of targets) {
       const distance = distanceBetween(playerPosition, target.position);
       if (distance > weaponStats.sizePx + target.radiusPx) {
@@ -257,14 +265,30 @@ export class WeaponCombatSystem {
 
   private resolveMeteor(
     stats: CombatStats,
+    context: WeaponFrameContext,
     targets: readonly CombatTarget[],
     weaponStats: WeaponStats,
     events: WeaponDamageEvent[],
   ): void {
-    if (targets.length === 0) {
-      return;
-    }
-    const targetPoint = targets[this.rng.nextInt(0, targets.length)]!.position;
+    const bounds = context.visibleBounds ?? context.arenaBounds;
+    const visibleTargets = targets.filter(({ position }) =>
+      position.x >= bounds.left && position.x <= bounds.right &&
+      position.y >= bounds.top && position.y <= bounds.bottom,
+    );
+    const targetPoint = visibleTargets.length > 0
+      ? visibleTargets[this.rng.nextInt(0, visibleTargets.length)]!.position
+      : {
+          x: bounds.left + this.rng.nextFloat() * (bounds.right - bounds.left),
+          y: bounds.top + this.rng.nextFloat() * (bounds.bottom - bounds.top),
+        };
+    context.onCast?.({
+      weaponId: "w_meteor",
+      attackKind: "meteor",
+      origin: context.playerPosition,
+      targetPosition: targetPoint,
+      sizePx: weaponStats.sizePx,
+      durationSeconds: waves.simulation.meteorWarningSec + waves.simulation.meteorImpactVisualSec,
+    });
     for (const target of targets) {
       if (
         distanceBetween(targetPoint, target.position) >
@@ -279,6 +303,7 @@ export class WeaponCombatSystem {
           target,
           weaponStats.damage,
           stats,
+          waves.simulation.meteorWarningSec,
         ),
       );
     }
@@ -293,23 +318,40 @@ export class WeaponCombatSystem {
   ): void {
     const nearest = nearestTarget(context.playerPosition, targets);
     const movementDirection = context.movementDirection;
+    const nearestInRange = targets
+      .map((target) => ({ target, distance: distanceBetween(context.playerPosition, target.position) }))
+      .filter(({ target, distance }) => distance <= weaponStats.sizePx + target.radiusPx)
+      .sort((left, right) => left.distance - right.distance)[0]?.target;
+    const preferredTarget = nearestInRange ?? nearest;
     const aimDirection = normalize(
-      movementDirection && vectorLength(movementDirection) > 0
-        ? movementDirection
-        : nearest
-          ? subtract(nearest.position, context.playerPosition)
+      preferredTarget
+        ? subtract(preferredTarget.position, context.playerPosition)
+        : movementDirection && vectorLength(movementDirection) > 0
+          ? movementDirection
           : { x: 1, y: 0 },
     );
-    const minimumDot = Math.cos(this.kinematics.swordArcRadians / 2);
+    context.onCast?.({
+      weaponId: "w_sword",
+      attackKind: "sword",
+      origin: context.playerPosition,
+      targetPosition: {
+        x: context.playerPosition.x + aimDirection.x * weaponStats.sizePx,
+        y: context.playerPosition.y + aimDirection.y * weaponStats.sizePx,
+      },
+      sizePx: weaponStats.sizePx,
+      durationSeconds: waves.simulation.swordVisualLifetimeSec,
+    });
+    const halfArcRadians = this.swordArcRadians / 2;
     for (const target of targets) {
       const toTarget = subtract(target.position, context.playerPosition);
       const distance = vectorLength(toTarget);
-      const targetDirection = normalize(toTarget);
-      if (
-        distance > weaponStats.sizePx + target.radiusPx ||
-        dot(aimDirection, targetDirection) < minimumDot
-      ) {
+      if (distance > weaponStats.sizePx + target.radiusPx) {
         continue;
+      }
+      if (distance > target.radiusPx) {
+        const angularTolerance = Math.asin(Math.min(1, target.radiusPx / distance));
+        const minimumDot = Math.cos(halfArcRadians + angularTolerance);
+        if (dot(aimDirection, normalize(toTarget)) < minimumDot) continue;
       }
       events.push(
         this.createDamageEvent(
@@ -344,6 +386,14 @@ export class WeaponCombatSystem {
     );
     const end = rayToBoundsEdge(context.playerPosition, direction, context.arenaBounds);
     const beamWidth = weaponStats.sizePx;
+    context.onCast?.({
+      weaponId: "w_beam",
+      attackKind: "beam",
+      origin: context.playerPosition,
+      targetPosition: end,
+      sizePx: beamWidth,
+      durationSeconds: weaponStats.beamDurationSec,
+    });
     const tickInterval = weaponStats.damageTickIntervalSec / stats.attackSpeedMultiplier;
     const tickCount = Math.round(weaponStats.beamDurationSec / tickInterval);
 
@@ -417,12 +467,6 @@ export class WeaponCombatSystem {
     return attacks;
   }
 
-  private advanceOrbHitCooldowns(deltaSeconds: number): void {
-    for (const [targetKey, remaining] of this.orbHitCooldownRemaining) {
-      this.orbHitCooldownRemaining.set(targetKey, Math.max(0, remaining - deltaSeconds));
-    }
-  }
-
   private validateKinematics(): void {
     for (const [name, value] of Object.entries(this.kinematics)) {
       if (!Number.isFinite(value) || value <= 0) {
@@ -490,11 +534,17 @@ function nearestTarget(
   origin: Vector2,
   targets: readonly CombatTarget[],
 ): CombatTarget | undefined {
-  return [...targets].sort((left, right) => {
-    const distanceDifference =
-      distanceBetween(origin, left.position) - distanceBetween(origin, right.position);
-    return distanceDifference === 0 ? left.id.localeCompare(right.id) : distanceDifference;
-  })[0];
+  let nearest: CombatTarget | undefined;
+  let minimumDistance = Number.POSITIVE_INFINITY;
+  for (const target of targets) {
+    const distance = distanceSquared(origin, target.position);
+    if (distance < minimumDistance ||
+      (distance === minimumDistance && nearest && target.id.localeCompare(nearest.id) < 0)) {
+      nearest = target;
+      minimumDistance = distance;
+    }
+  }
+  return nearest;
 }
 
 function nearestDenseTarget(
@@ -505,11 +555,13 @@ function nearestDenseTarget(
   let bestTarget: CombatTarget | undefined;
   let bestClusterSize = 0;
   let bestDistance = Number.POSITIVE_INFINITY;
+  const densityRadiusSquared = densityRadiusPx * densityRadiusPx;
   for (const candidate of targets) {
-    const clusterSize = targets.filter(
-      (target) => distanceBetween(candidate.position, target.position) <= densityRadiusPx,
-    ).length;
-    const distance = distanceBetween(origin, candidate.position);
+    let clusterSize = 0;
+    for (const target of targets) {
+      if (distanceSquared(candidate.position, target.position) <= densityRadiusSquared) clusterSize += 1;
+    }
+    const distance = distanceSquared(origin, candidate.position);
     if (
       clusterSize > bestClusterSize ||
       (clusterSize === bestClusterSize && distance < bestDistance) ||
@@ -550,6 +602,12 @@ function distanceToSegment(point: Vector2, start: Vector2, end: Vector2): number
     y: start.y + segment.y * projectedRatio,
   };
   return distanceBetween(point, closestPoint);
+}
+
+function distanceSquared(left: Vector2, right: Vector2): number {
+  const x = left.x - right.x;
+  const y = left.y - right.y;
+  return x * x + y * y;
 }
 
 function distanceBetween(left: Vector2, right: Vector2): number {

@@ -1,6 +1,6 @@
 import { buffs as buffsConfig, game, tasks, weapons as weaponsConfig } from "../../config";
 import { SeededRng } from "../engine";
-import type { BuffRarity, BuffStack } from "../stats";
+import type { BuffRarity, BuffStack, PlayerStatsSnapshot } from "../stats";
 import {
   WeaponInventory,
   type WeaponId,
@@ -37,6 +37,10 @@ export interface BuffRarityDistribution {
 }
 
 type CardCategory = "weapon" | "buff";
+type PermanentOfferStats = Pick<
+  PlayerStatsSnapshot,
+  "permanentCritRatePct" | "permanentMoveSpeedPct" | "permanentLuck"
+>;
 
 export class UpgradeDraft {
   private readonly buffStacks = new Map<string, BuffStack>();
@@ -57,7 +61,11 @@ export class UpgradeDraft {
     return this.consecutiveWeaponMisses;
   }
 
-  createStandardOffer(playerLevel: number, luck: number): readonly UpgradeCard[] {
+  createStandardOffer(
+    playerLevel: number,
+    luck: number,
+    permanentStats: PermanentOfferStats = defaultPermanentOfferStats(),
+  ): readonly UpgradeCard[] {
     this.validateOfferInputs(playerLevel, luck);
     const selection = buffsConfig.cardSelection;
     const availableWeapons = this.inventory.getUpgradePool();
@@ -78,7 +86,8 @@ export class UpgradeDraft {
       selection.offerChoiceCount,
       luck,
       availableWeapons,
-      shouldForceWeapon,
+      this.getEligibleBuffs(permanentStats),
+      shouldForceWeapon || this.rollWeaponAppearance(availableWeapons, luck),
     );
 
     const containsWeapon = offer.some((card) => card.type === "weapon");
@@ -95,14 +104,18 @@ export class UpgradeDraft {
     return offer;
   }
 
-  createTreasureOffer(luck: number): readonly UpgradeCard[] {
+  createTreasureOffer(
+    luck: number,
+    permanentStats: PermanentOfferStats = defaultPermanentOfferStats(),
+  ): readonly UpgradeCard[] {
     this.validateLuck(luck);
     const availableWeapons = this.inventory.getUpgradePool();
     const offer = this.buildWeightedOffer(
       tasks.rewards.chestChoiceCount,
       luck,
       availableWeapons,
-      false,
+      this.getEligibleBuffs(permanentStats),
+      this.rollTreasureWeaponAppearance(availableWeapons, luck),
     );
     const alreadyContainsGuaranteedCard = offer.some(
       (card) =>
@@ -117,7 +130,12 @@ export class UpgradeDraft {
     const usedBuffIds = new Set(
       retainedCards.flatMap((card) => (card.type === "buff" ? [card.buffId] : [])),
     );
-    const guaranteedBuff = this.createBuffCard(luck, usedBuffIds, ["epic", "legendary"]);
+    const guaranteedBuff = this.createBuffCard(
+      luck,
+      usedBuffIds,
+      this.getEligibleBuffs(permanentStats),
+      ["epic", "legendary"],
+    );
     const guaranteedOffer = [...retainedCards, guaranteedBuff];
     this.currentOffer = guaranteedOffer;
     return guaranteedOffer;
@@ -153,7 +171,8 @@ export class UpgradeDraft {
   getRarityDistribution(luck: number): BuffRarityDistribution {
     this.validateLuck(luck);
     const formula = buffsConfig.luckRarityFormula;
-    const luckFactor = luck / formula.luckDivisor;
+    const cappedLuck = Math.min(luck, buffsConfig.limits.maxLuck);
+    const luckFactor = cappedLuck / formula.luckDivisor;
     const rawWeights: BuffRarityDistribution = {
       common: Math.max(
         formula.common.minimum,
@@ -180,44 +199,50 @@ export class UpgradeDraft {
     choiceCount: number,
     luck: number,
     availableWeapons: readonly WeaponId[],
-    forceWeapon: boolean,
+    availableBuffs: readonly (typeof buffsConfig.buffs)[number][],
+    includeWeapon: boolean,
   ): readonly UpgradeCard[] {
     const maxWeaponCards = buffsConfig.cardSelection.maxWeaponCardsPerOffer;
-    const availableBuffCount = buffsConfig.buffs.length;
+    const availableBuffCount = availableBuffs.length;
     if (choiceCount > availableBuffCount + Math.min(maxWeaponCards, availableWeapons.length)) {
       throw new RangeError("Configured offer size exceeds the number of distinct available cards");
     }
 
     const offer: UpgradeCard[] = [];
-    if (forceWeapon && maxWeaponCards > 0 && availableWeapons.length > 0) {
+    if (includeWeapon && maxWeaponCards > 0 && availableWeapons.length > 0) {
       offer.push(this.createWeaponCard(this.pick(availableWeapons)));
     }
 
+    const usedBuffIds = new Set<string>();
     while (offer.length < choiceCount) {
-      const currentWeaponCount = offer.filter((card) => card.type === "weapon").length;
-      const canOfferWeapon =
-        currentWeaponCount < maxWeaponCards && availableWeapons.length > 0;
-      const category = canOfferWeapon
-        ? this.rng.weightedChoice<CardCategory>([
-            { value: "weapon", weight: buffsConfig.cardSelection.weaponWeightPct },
-            { value: "buff", weight: buffsConfig.cardSelection.buffWeightPct },
-          ])
-        : "buff";
-
-      if (category === "weapon") {
-        const remainingWeaponIds = availableWeapons.filter(
-          (weaponId) => !offer.some((card) => card.type === "weapon" && card.weaponId === weaponId),
-        );
-        offer.push(this.createWeaponCard(this.pick(remainingWeaponIds)));
-      } else {
-        const usedBuffIds = new Set(
-          offer.flatMap((card) => (card.type === "buff" ? [card.buffId] : [])),
-        );
-        offer.push(this.createBuffCard(luck, usedBuffIds));
-      }
+      const card = this.createBuffCard(luck, usedBuffIds, availableBuffs);
+      offer.push(card);
+      usedBuffIds.add(card.buffId);
     }
 
     return offer;
+  }
+
+  private rollWeaponAppearance(availableWeapons: readonly WeaponId[], luck = 0): boolean {
+    const selection = buffsConfig.cardSelection;
+    const luckRatio = Math.min(luck, buffsConfig.limits.maxLuck) /
+      buffsConfig.limits.maxLuck;
+    const weaponWeightPct = selection.weaponWeightPct +
+      selection.weaponWeightBonusAtMaxLuckPct * luckRatio;
+    const buffWeightPct = selection.buffWeightPct -
+      selection.weaponWeightBonusAtMaxLuckPct * luckRatio;
+    return availableWeapons.length > 0 && selection.maxWeaponCardsPerOffer > 0 &&
+      this.rng.weightedChoice<CardCategory>([
+        { value: "weapon", weight: weaponWeightPct },
+        { value: "buff", weight: buffWeightPct },
+      ]) === "weapon";
+  }
+
+  private rollTreasureWeaponAppearance(availableWeapons: readonly WeaponId[], luck: number): boolean {
+    for (let slot = 0; slot < tasks.rewards.chestChoiceCount; slot += 1) {
+      if (this.rollWeaponAppearance(availableWeapons, luck)) return true;
+    }
+    return false;
   }
 
   private createWeaponCard(weaponId: WeaponId): WeaponUpgradeCard {
@@ -236,6 +261,7 @@ export class UpgradeDraft {
   private createBuffCard(
     luck: number,
     excludedBuffIds: ReadonlySet<string>,
+    eligibleBuffs: readonly (typeof buffsConfig.buffs)[number][],
     allowedRarities?: readonly BuffRarity[],
   ): BuffUpgradeCard {
     const distribution = this.getRarityDistribution(luck);
@@ -243,7 +269,7 @@ export class UpgradeDraft {
       .filter(([rarity]) => !allowedRarities || allowedRarities.includes(rarity))
       .map(([rarity, weight]) => ({ value: rarity, weight }));
     const rarity = this.rng.weightedChoice(rarityItems);
-    const availableBuffs = buffsConfig.buffs.filter(
+    const availableBuffs = eligibleBuffs.filter(
       (buff) => !excludedBuffIds.has(buff.id),
     );
     if (availableBuffs.length === 0) {
@@ -257,6 +283,27 @@ export class UpgradeDraft {
       name: definition.name,
       rarity,
     };
+  }
+
+  private getEligibleBuffs(
+    permanentStats: PermanentOfferStats,
+  ): readonly (typeof buffsConfig.buffs)[number][] {
+    const thresholds = buffsConfig.limits.cardStopThresholds;
+    return buffsConfig.buffs.filter((buff) => {
+      if (buff.id === "b_crit") {
+        return permanentStats.permanentCritRatePct <=
+          thresholds.b_crit - buff.rarityValues.legendary;
+      }
+      if (buff.id === "b_spd") {
+        return permanentStats.permanentMoveSpeedPct <=
+          thresholds.b_spd - buff.rarityValues.legendary;
+      }
+      if (buff.id === "b_luck") {
+        return permanentStats.permanentLuck <=
+          thresholds.b_luck - buff.rarityValues.legendary;
+      }
+      return true;
+    });
   }
 
   private pick<Value>(items: readonly Value[]): Value {
@@ -278,4 +325,12 @@ export class UpgradeDraft {
       throw new RangeError("luck must be finite and at least the configured base luck");
     }
   }
+}
+
+function defaultPermanentOfferStats(): PermanentOfferStats {
+  return {
+    permanentCritRatePct: game.playerBaseStats.critRatePct,
+    permanentMoveSpeedPct: game.playerBaseStats.moveSpeedBasePct,
+    permanentLuck: game.playerBaseStats.luck,
+  };
 }

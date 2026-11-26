@@ -5,13 +5,14 @@ export type DeepReadonly<Value> = Value extends readonly (infer Item)[]
     : Value;
 
 export interface GameConfig {
-  runDurationSec: number;
+  automatedRunSafetyLimitSec: number;
   finalBossSpawnSec: number;
   winCondition: string;
   playerBaseStats: {
     maxHp: number;
     maxHpPerLevel: number;
     moveSpeedPxPerSec: number;
+    moveSpeedBasePct: number;
     moveSpeedBonusCapPct: number;
     maxMoveSpeedPxPerSec: number;
     critRatePct: number;
@@ -31,9 +32,10 @@ export interface GameConfig {
 export interface WavePhase {
   id: string;
   startSec: number;
-  endSec: number;
+  endSec?: number;
   enemySpawnIntervalSec?: number;
   enemyTypeIds?: readonly string[];
+  enemySpawnWeights?: Readonly<Partial<Record<string, number>>>;
   features?: readonly string[];
   enemyDensityMultiplier?: number;
   eliteSpawnIntervalSec?: number;
@@ -43,6 +45,27 @@ export interface WavePhase {
   eliteGuaranteedDropCount?: number;
   finalBossSpawnSec?: number;
   bossAttackWarning?: string;
+}
+
+export interface SelfDestructEnemyConfig {
+  triggerRadiusPx: number;
+  fuseSeconds: number;
+  blastRadiusPx: number;
+  enemyBaseDamage: number;
+  bossDamagePct: number;
+  playerMaxHpDamagePct: number;
+  explosionVisualDurationSec: number;
+  primedMoveSpeedMultiplier: number;
+  countdownFontPx: number;
+  warningFillAlphaPct: number;
+  warningRingWidthPx: number;
+  explosionRingWidthPx: number;
+  flashCyclesPerSecond: number;
+  flashMinimumAlphaPct: number;
+  flashAlphaVariationPct: number;
+  warningRingCollapseRatio: number;
+  warningColor: string;
+  explosionColor: string;
 }
 
 export interface BattleEnemyTypeConfig {
@@ -57,6 +80,163 @@ export interface BattleEnemyTypeConfig {
   experienceDrop: number;
   goldDrop: number;
   projectileSpeedPxPerSec?: number;
+  selfDestruct?: boolean;
+}
+
+export interface ArenaObstacleConfig {
+  x: number;
+  y: number;
+  radiusPx: number;
+}
+
+export interface ArenaSpawnPointConfig {
+  id: string;
+  x: number;
+  y: number;
+}
+
+export interface ArenaTerrainGroupConfig {
+  id: string;
+  kind: string;
+  x: number;
+  y: number;
+  rotationRad: number;
+  obstacleIndices: readonly number[];
+}
+
+export interface ArenaLandmarkConfig {
+  id: string;
+  kind: string;
+  x: number;
+  y: number;
+  rotationRad: number;
+  sizePx: number;
+}
+
+export interface MonsterHealthGrowthConfig {
+  linearPerMinute: number;
+  quadraticPerMinuteSquared: number;
+  maximumMultiplier: number;
+}
+
+export interface MonsterLinearGrowthConfig {
+  linearPerMinute: number;
+  maximumMultiplier: number;
+}
+
+export interface ExperienceOrbMergeConfig {
+  mergeSearchRadiusPx: number;
+  visualRadiusBasePx: number;
+  visualRadiusGainPerSqrtValue: number;
+  visualRadiusMaximumPx: number;
+  visualAlphaBasePct: number;
+  visualAlphaGainPerSqrtValue: number;
+  visualAlphaMaximumPct: number;
+}
+
+export interface AncientRoadConfig {
+  widthPx: number;
+  slabLengthPx: number;
+  seamWidthPx: number;
+  baseAlphaPct: number;
+  seamAlphaPct: number;
+  crackCountPerRoad: number;
+  crackLengthPx: number;
+  crackWidthPx: number;
+  crackBendRatio: number;
+  crackEndRatio: number;
+  baseColor: string;
+  seamColor: string;
+  crackColor: string;
+}
+
+export interface ArenaTerrainConfig {
+  tileSizePx: number;
+  slabsPerAxis: number;
+  seamWidthPx: number;
+  gravelCount: number;
+  crackCount: number;
+  mossPatchCount: number;
+  slabInsetPx: number;
+  slabEdgeVariationPx: number;
+  gravelRadiusPx: { minimum: number; maximum: number };
+  gravelAlphaPct: number;
+  crackLengthPx: { minimum: number; maximum: number };
+  crackWidthPx: number;
+  mossRadiusPx: { minimum: number; maximum: number };
+  slabShadeAlphaPct: number;
+  patternSeed: number;
+  baseColor: string;
+  seamColor: string;
+  stoneColor: string;
+  gravelColor: string;
+  crackColor: string;
+  mossColor: string;
+  pillarTopColor: string;
+  pillarSideColor: string;
+  pillarDarkSideColor: string;
+  pillarEdgeColor: string;
+  spawnNestColor: string;
+  spawnNestRadiusPx: number;
+  spawnNestCoreRadiusPx: number;
+  spawnNestIdleAlphaPct: number;
+  spawnNestActiveAlphaPct: number;
+  spawnNestMinimumActiveAlphaRatio: number;
+  spawnNestHeightRatio: number;
+  spawnNestPulseCyclesPerSecond: number;
+  spawnNestRuneRotationRadPerSec: number;
+  wallTopColor: string;
+  wallFaceColor: string;
+  wallSeamColor: string;
+  wallEdgeColor: string;
+  rockColor: string;
+  rockHighlightColor: string;
+  rootShadowColor: string;
+  deadwoodColor: string;
+  landmarkColor: string;
+  landmarkDetailColor: string;
+  deadwoodBranchCount: number;
+  deadwoodBranchLengthPx: number;
+  deadwoodBranchWidthPx: number;
+  wallBrickHeightPx: number;
+  wallBrickWidthPx: number;
+  wallOutlineWidthPx: number;
+}
+
+export interface SpawnRiftsConfig {
+  normalWarningSec: number;
+  eliteBossWarningSec: number;
+  normalRadiusPx: number;
+  eliteRadiusPx: number;
+  bossRadiusPx: number;
+}
+
+export interface ArenaVisualsConfig {
+  boundaryWidthPx: number;
+  voidStripeSpacingPx: number;
+  voidStripeWidthPx: number;
+  voidStripeAlphaPct: number;
+  centerSigilRadiusPx: number;
+  cornerRuneSizePx: number;
+  cornerInsetPx: number;
+  pillarShadowOffsetPx: number;
+  pillarFacetCount: number;
+  wallSpriteSizePx: number;
+  deadwoodSpriteSizePx: number;
+  matteTerrainAlphaPct: number;
+  looseRockSizeRatio: number;
+  spawnRiftMinScaleRatio: number;
+  spawnRiftInnerRadiusRatio: number;
+  spawnRiftRuneCount: number;
+  spawnRiftRuneRotationRadPerSec: number;
+  spawnRiftRuneInnerRadiusRatio: number;
+  spawnRiftRuneMiddleRadiusRatio: number;
+  spawnRiftRuneOuterRadiusRatio: number;
+  spawnRiftRuneWidthRatio: number;
+  spawnRiftRingLineWidthPx: number;
+  spawnRiftRuneLineWidthPx: number;
+  terrain: ArenaTerrainConfig;
+  ancientRoad: AncientRoadConfig;
 }
 
 export interface WavesSimulationConfig {
@@ -69,14 +249,47 @@ export interface WavesSimulationConfig {
   playerRadiusPx: number;
   projectileRadiusPx: number;
   attackVisualLifetimeSec: number;
+  pulseVisualAfterglowSec: number;
+  swordVisualLifetimeSec: number;
+  meteorWarningSec: number;
+  meteorImpactVisualSec: number;
   crystalRadiusPx: number;
   damageTextLifetimeSec: number;
   secondsPerMinute: number;
   viewportWidthPx: number;
   viewportHeightPx: number;
   maxAliveEnemies: number;
+  playerContactInvulnerabilitySec: number;
+  enemyPackSize: { minimum: number; maximum: number };
+  enemyPackRadiusPx: number;
+  spawnRifts: SpawnRiftsConfig;
+  arenaSpawnPoints: readonly ArenaSpawnPointConfig[];
+  spawnPointKeepoutRadiusPx: number;
+  monsterHealthGrowth: MonsterHealthGrowthConfig;
+  monsterDamageGrowth: MonsterLinearGrowthConfig;
+  monsterMoveSpeedGrowth: MonsterLinearGrowthConfig;
+  selfDestruct: SelfDestructEnemyConfig;
+  maxActiveExperienceOrbs: number;
+  maxActiveDamageTexts: number;
+  experienceOrbMerge: ExperienceOrbMergeConfig;
+  spawnPositionAttempts: number;
+  spawnFallbackDirectionCount: number;
+  spawnFallbackGridSpacingPx: number;
+  obstacleResolutionPasses: number;
+  obstacleCollisionSkinPx: number;
+  arenaObstacles: readonly ArenaObstacleConfig[];
+  arenaTerrainGroups: readonly ArenaTerrainGroupConfig[];
+  arenaLandmarks: readonly ArenaLandmarkConfig[];
+  arenaVisuals: ArenaVisualsConfig;
   spawnDistanceFromPlayerPx: { minimum: number; maximum: number };
   movementDirectionChangeSec: number;
+  autoEvadeDistancePx: number;
+  autoBomberEvadeDistancePx: number;
+  autoProjectileEvadeDistancePx: number;
+  autoPickupChaseDistancePx: number;
+  autoPickupThreatDistancePx: number;
+  autoOrbitRadiusPx: number;
+  autoOrbitCorrectionGain: number;
   autoTaskZoneStopRatio: number;
   lowHealthRatioForHealingPriority: number;
   plantRingRadiusFractionOfAttackRange: number;
@@ -131,11 +344,51 @@ export interface WeaponDefinition {
   mechanic: string;
   baseDamage: number;
   attackIntervalSec?: number;
+  projectileSpeedPxPerSec?: number;
+  projectileRadiusPx?: number;
+  maxRangePx?: number;
+  explosionVisualDurationSec?: number;
+  fireballVisual?: {
+    trailLengthProjectileRadiusRatio: number;
+    trailOuterWidthProjectileRadiusRatio: number;
+    trailInnerWidthProjectileRadiusRatio: number;
+    trailOuterAlpha: number;
+    trailInnerAlpha: number;
+    projectileSpriteScale: number;
+    explosionFillAlpha: number;
+    explosionMinimumRadiusRatio: number;
+    explosionOuterRingWidthPx: number;
+    explosionInnerRingWidthPx: number;
+    explosionInnerRadiusRatio: number;
+    spriteColor: string;
+    spriteCoreColor: string;
+    spriteDetailColor: string;
+    trailOuterColor: string;
+    trailInnerColor: string;
+    explosionFillColor: string;
+    explosionOuterColor: string;
+    explosionInnerColor: string;
+  };
   attackMode?: string;
   knockbackOnCollision?: boolean;
   initialOrbCount?: number;
   beamDurationSec?: number;
   damageTickIntervalSec?: number;
+  slashArcDeg?: number;
+  swordVisual?: {
+    fillColor: string;
+    innerFillColor: string;
+    outerBladeColor: string;
+    innerBladeColor: string;
+    fillAlphaPct: number;
+    innerFillAlphaPct: number;
+    innerRadiusRatio: number;
+    outerBladeAlphaPct: number;
+    outerBladeWidthRatio: number;
+    innerBladeAlphaPct: number;
+    innerBladeRadiusRatio: number;
+    innerBladeWidthRatio: number;
+  };
   size: {
     kind: string;
     basePx: number;
@@ -178,6 +431,7 @@ export interface BuffsConfig {
   cardSelection: {
     weaponWeightPct: number;
     buffWeightPct: number;
+    weaponWeightBonusAtMaxLuckPct: number;
     offerChoiceCount: number;
     maxWeaponCardsPerOffer: number;
     weaponGuaranteedByPlayerLevel: number;
@@ -201,6 +455,12 @@ export interface BuffsConfig {
     critRateCapPct: number;
     critRateOverflowConversion: string;
     moveSpeedBonusCapPct: number;
+    maxLuck: number;
+    cardStopThresholds: {
+      b_crit: number;
+      b_spd: number;
+      b_luck: number;
+    };
     cooldownReductionCapPct: number;
     minimumActiveSkillCooldownSec: number;
   };

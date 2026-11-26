@@ -4,19 +4,15 @@ import type {
   BattleDamageTextSnapshot,
   BattleEnemySnapshot,
   BattleSnapshot,
-  BattleWeaponSnapshot,
 } from "../../core/battle";
-import { ObjectPool } from "../../core/engine";
-import { waves } from "../../config";
+import { ObjectPool, SeededRng } from "../../core/engine";
+import { waves, weapons as weaponsConfig } from "../../config";
 import {
   SpriteCache,
   type CreateOffscreenCanvas,
   type WorldSpriteId,
 } from "./SpriteCache";
 
-const GRID_SPACING_PX = 56;
-const GRID_PARALLAX_RATIO = 0.12;
-const GRID_MAJOR_EVERY = 4;
 const LOGICAL_WIDTH_PX = waves.simulation.viewportWidthPx;
 const ENEMY_HIT_FLASH_SECONDS = 0.16;
 const CAMERA_SHAKE_DECAY_PER_SECOND = 8;
@@ -27,6 +23,15 @@ const DAMAGE_TEXT_RISE_PX_PER_SECOND = 24;
 const FULL_CIRCLE_RADIANS = Math.PI * 2;
 const TASK_DIRECTION_ARROW_PADDING_PX = 24;
 const ENEMY_DRAW_ORDER = ["normal", "elite", "boss"] as const;
+const ARENA_EDGE_COLOR = "rgba(140, 94, 126, 0.86)";
+const ARENA_VOID_COLOR = "rgba(1, 2, 8, 0.96)";
+const ARENA_RUNE_COLOR = "rgba(119, 93, 125, 0.17)";
+const PILLAR_SHADOW_COLOR = "rgba(0, 0, 0, 0.48)";
+const RIFT_COLORS = {
+  normal: { outer: "#a05aff", inner: "#45205e" },
+  elite: { outer: "#df55ff", inner: "#541c60" },
+  boss: { outer: "#ff3c67", inner: "#60152c" },
+} as const;
 const PLAYER_SKILL_RINGS = [
   { skillId: "s_demon", color: "#ff5eec", radius: 25, width: 2 },
   { skillId: "s_holy", color: "#ffe58a", radius: 29, width: 3 },
@@ -181,11 +186,13 @@ export class WorldRenderer {
       LOGICAL_WIDTH_PX,
       this.logicalHeightPx,
     );
-    this.drawBackground(snapshot);
+    this.drawArenaGround(snapshot, cameraOffset);
+    this.drawSpawnPoints(snapshot, cameraOffset);
     this.drawTask(snapshot, cameraOffset);
-    this.drawWeapons(snapshot, cameraOffset);
+    this.drawSpawnRifts(snapshot, cameraOffset);
     this.drawAttacks(snapshot.attacks, snapshot, cameraOffset);
     this.drawBossWarnings(snapshot, cameraOffset);
+    this.drawArenaPillars(snapshot, cameraOffset);
     this.drawEnemies(snapshot, cameraOffset);
     this.drawPickups(snapshot, cameraOffset);
     this.drawPlants(snapshot, cameraOffset);
@@ -206,40 +213,326 @@ export class WorldRenderer {
     };
   }
 
-  private drawBackground(snapshot: BattleSnapshot): void {
+  private drawArenaGround(
+    snapshot: BattleSnapshot,
+    cameraOffset: CameraOffset,
+  ): void {
     const context = this.context;
+    const arena = snapshot.arena;
+    const topLeft = this.toScreen(0, 0, snapshot, cameraOffset);
+    const bottomRight = this.toScreen(arena.widthPx, arena.heightPx, snapshot, cameraOffset);
     const width = LOGICAL_WIDTH_PX;
     const height = this.logicalHeightPx;
-    const gridX = width / 2 - snapshot.player.position.x * GRID_PARALLAX_RATIO;
-    const gridY = height / 2 - snapshot.player.position.y * GRID_PARALLAX_RATIO;
-    const offsetX = positiveModulo(gridX, GRID_SPACING_PX);
-    const offsetY = positiveModulo(gridY, GRID_SPACING_PX);
+    const left = topLeft.x;
+    const top = topLeft.y;
+    const right = bottomRight.x;
+    const bottom = bottomRight.y;
 
     context.save();
-    context.lineWidth = 1;
-    for (let x = offsetX, column = -Math.floor(gridX / GRID_SPACING_PX);
-      x <= width; x += GRID_SPACING_PX, column += 1) {
-      context.beginPath();
-      context.strokeStyle = column % GRID_MAJOR_EVERY === 0
-        ? "rgba(44, 70, 114, 0.38)"
-        : "rgba(31, 46, 77, 0.25)";
-      context.moveTo(x, 0);
-      context.lineTo(x, height);
-      context.stroke();
-    }
-    for (let y = offsetY, row = -Math.floor(gridY / GRID_SPACING_PX);
-      y <= height; y += GRID_SPACING_PX, row += 1) {
-      context.beginPath();
-      context.strokeStyle = row % GRID_MAJOR_EVERY === 0
-        ? "rgba(44, 70, 114, 0.38)"
-        : "rgba(31, 46, 77, 0.25)";
-      context.moveTo(0, y);
-      context.lineTo(width, y);
-      context.stroke();
+    context.fillStyle = ARENA_VOID_COLOR;
+    if (top > 0) context.fillRect(0, 0, width, Math.min(height, top));
+    if (bottom < height) context.fillRect(0, Math.max(0, bottom), width, height - Math.max(0, bottom));
+    if (left > 0) context.fillRect(0, Math.max(0, top), Math.min(width, left), Math.max(0, Math.min(height, bottom) - Math.max(0, top)));
+    if (right < width) context.fillRect(Math.max(0, right), Math.max(0, top), width - Math.max(0, right), Math.max(0, Math.min(height, bottom) - Math.max(0, top)));
+
+    context.fillStyle = waves.simulation.arenaVisuals.terrain.baseColor;
+    context.fillRect(left, top, right - left, bottom - top);
+    this.drawTerrainTiles(snapshot, cameraOffset);
+
+    context.strokeStyle = ARENA_EDGE_COLOR;
+    context.lineWidth = waves.simulation.arenaVisuals.boundaryWidthPx;
+    context.beginPath();
+    context.moveTo(left, top);
+    context.lineTo(right, top);
+    context.lineTo(right, bottom);
+    context.lineTo(left, bottom);
+    context.closePath();
+    context.stroke();
+
+    context.strokeStyle = `rgba(119, 63, 154, ${
+      waves.simulation.arenaVisuals.voidStripeAlphaPct / 100
+    })`;
+    context.lineWidth = waves.simulation.arenaVisuals.voidStripeWidthPx;
+    const stripeSpacing = waves.simulation.arenaVisuals.voidStripeSpacingPx;
+    const voidRegions = [
+      { left: 0, top: 0, right: width, bottom: Math.min(height, top) },
+      { left: 0, top: Math.max(0, bottom), right: width, bottom: height },
+      {
+        left: 0,
+        top: Math.max(0, top),
+        right: Math.min(width, left),
+        bottom: Math.min(height, bottom),
+      },
+      {
+        left: Math.max(0, right),
+        top: Math.max(0, top),
+        right: width,
+        bottom: Math.min(height, bottom),
+      },
+    ];
+    for (let offset = -height; offset < width + height; offset += stripeSpacing) {
+      for (const region of voidRegions) {
+        const startY = Math.max(region.top, region.left - offset);
+        const endY = Math.min(region.bottom, region.right - offset);
+        if (endY <= startY) continue;
+        context.beginPath();
+        context.moveTo(offset + startY, startY);
+        context.lineTo(offset + endY, endY);
+        context.stroke();
+      }
     }
     context.restore();
+
+    this.drawAncientRoads(snapshot, cameraOffset);
+    this.drawArenaLandmarks(snapshot, cameraOffset);
   }
 
+  private drawAncientRoads(snapshot: BattleSnapshot, cameraOffset: CameraOffset): void {
+    const context = this.context;
+    const road = waves.simulation.arenaVisuals.ancientRoad;
+    const center = { x: snapshot.arena.widthPx / 2, y: snapshot.arena.heightPx / 2 };
+    for (const nest of waves.simulation.arenaSpawnPoints) {
+      const start = this.toScreen(center.x, center.y, snapshot, cameraOffset);
+      const end = this.toScreen(nest.x, nest.y, snapshot, cameraOffset);
+      const dx = end.x - start.x;
+      const dy = end.y - start.y;
+      const length = Math.hypot(dx, dy);
+      const slabCount = Math.ceil(length / road.slabLengthPx);
+      const random = new SeededRng(Math.floor(nest.x + nest.y));
+      context.save();
+      context.translate(start.x, start.y);
+      context.rotate(Math.atan2(dy, dx) - Math.PI / 2);
+      context.globalAlpha = road.baseAlphaPct / 100;
+      context.fillStyle = road.baseColor;
+      for (let slabIndex = 0; slabIndex < slabCount; slabIndex += 1) {
+        const slabStart = slabIndex * road.slabLengthPx;
+        const slabLength = Math.min(road.slabLengthPx, length - slabStart);
+        context.fillRect(-road.widthPx / 2, slabStart, road.widthPx, slabLength);
+        context.globalAlpha = road.seamAlphaPct / 100;
+        context.strokeStyle = road.seamColor;
+        context.lineWidth = road.seamWidthPx;
+        context.strokeRect(-road.widthPx / 2, slabStart, road.widthPx, slabLength);
+        context.beginPath();
+        context.moveTo(-road.widthPx / 2, slabStart + slabLength);
+        context.lineTo(road.widthPx / 2, slabStart + slabLength);
+        context.stroke();
+        context.globalAlpha = road.baseAlphaPct / 100;
+      }
+      context.globalAlpha = road.seamAlphaPct / 100;
+      context.strokeStyle = road.crackColor;
+      context.lineWidth = road.crackWidthPx;
+      for (let crackIndex = 0; crackIndex < road.crackCountPerRoad; crackIndex += 1) {
+        const crackX = (random.nextFloat() - 0.5) * road.widthPx;
+        const crackY = random.nextFloat() * length;
+        context.beginPath();
+        context.moveTo(crackX, crackY);
+        context.lineTo(
+          crackX + (random.nextFloat() - 0.5) * road.crackLengthPx,
+          crackY + road.crackLengthPx * road.crackBendRatio,
+        );
+        context.lineTo(
+          crackX + (random.nextFloat() - 0.5) * road.crackLengthPx,
+          crackY + road.crackLengthPx * road.crackEndRatio,
+        );
+        context.stroke();
+      }
+      context.restore();
+    }
+  }
+
+  private drawArenaLandmarks(snapshot: BattleSnapshot, cameraOffset: CameraOffset): void {
+    for (const landmark of waves.simulation.arenaLandmarks) {
+      const point = this.toScreen(landmark.x, landmark.y, snapshot, cameraOffset);
+      this.context.save();
+      this.context.translate(point.x, point.y);
+      this.context.rotate(landmark.rotationRad);
+      this.drawSprite(landmark.kind as WorldSpriteId, 0, 0, landmark.sizePx, 0.62);
+      this.context.restore();
+    }
+  }
+  private drawTerrainTiles(
+    snapshot: BattleSnapshot,
+    cameraOffset: CameraOffset,
+  ): void {
+    const context = this.context;
+    const tileSize = waves.simulation.arenaVisuals.terrain.tileSizePx;
+    const arena = snapshot.arena;
+    const leftWorld = Math.max(
+      0,
+      snapshot.player.position.x - LOGICAL_WIDTH_PX / 2 - cameraOffset.x,
+    );
+    const topWorld = Math.max(
+      0,
+      snapshot.player.position.y - this.logicalHeightPx / 2 - cameraOffset.y,
+    );
+    const rightWorld = Math.min(arena.widthPx, leftWorld + LOGICAL_WIDTH_PX);
+    const bottomWorld = Math.min(arena.heightPx, topWorld + this.logicalHeightPx);
+    const firstTileX = Math.floor(leftWorld / tileSize) * tileSize;
+    const firstTileY = Math.floor(topWorld / tileSize) * tileSize;
+    const texture = this.sprites.get("terrain") as CanvasImageSource;
+
+    for (let worldY = firstTileY; worldY < bottomWorld; worldY += tileSize) {
+      for (let worldX = firstTileX; worldX < rightWorld; worldX += tileSize) {
+        const sourceX = Math.max(0, -worldX);
+        const sourceY = Math.max(0, -worldY);
+        const sourceWidth = Math.min(tileSize - sourceX, arena.widthPx - worldX - sourceX);
+        const sourceHeight = Math.min(tileSize - sourceY, arena.heightPx - worldY - sourceY);
+        if (sourceWidth <= 0 || sourceHeight <= 0) continue;
+        const point = this.toScreen(worldX + sourceX, worldY + sourceY, snapshot, cameraOffset);
+        context.drawImage(
+          texture,
+          sourceX,
+          sourceY,
+          sourceWidth,
+          sourceHeight,
+          point.x,
+          point.y,
+          sourceWidth,
+          sourceHeight,
+        );
+      }
+    }
+  }
+
+  private drawSpawnPoints(
+    snapshot: BattleSnapshot,
+    cameraOffset: CameraOffset,
+  ): void {
+    const context = this.context;
+    const terrain = waves.simulation.arenaVisuals.terrain;
+    const pulseCycle = Math.sin(
+      this.animationSeconds * terrain.spawnNestPulseCyclesPerSecond * FULL_CIRCLE_RADIANS,
+    );
+    for (const spawnPoint of snapshot.spawnPoints) {
+      const point = this.toScreen(
+        spawnPoint.position.x,
+        spawnPoint.position.y,
+        snapshot,
+        cameraOffset,
+      );
+      const alpha = spawnPoint.active
+        ? terrain.spawnNestActiveAlphaPct / 100 * (
+            terrain.spawnNestMinimumActiveAlphaRatio +
+            (1 - terrain.spawnNestMinimumActiveAlphaRatio) * (pulseCycle + 1) / 2
+          )
+        : terrain.spawnNestIdleAlphaPct / 100;
+      context.save();
+      context.globalAlpha = alpha;
+      context.fillStyle = "#1c1117";
+      context.strokeStyle = terrain.spawnNestColor;
+      context.lineWidth = waves.simulation.arenaVisuals.spawnRiftRingLineWidthPx;
+      context.beginPath();
+      context.arc(point.x, point.y, terrain.spawnNestRadiusPx, 0, FULL_CIRCLE_RADIANS);
+      context.fill();
+      context.stroke();
+      context.fillStyle = terrain.spawnNestColor;
+      context.beginPath();
+      context.arc(point.x, point.y, terrain.spawnNestCoreRadiusPx, 0, FULL_CIRCLE_RADIANS);
+      context.fill();
+      context.strokeStyle = "#35151b";
+      context.lineWidth = waves.simulation.arenaVisuals.spawnRiftRuneLineWidthPx;
+      for (let rune = 0; rune < waves.simulation.arenaVisuals.spawnRiftRuneCount; rune += 1) {
+        const angle = FULL_CIRCLE_RADIANS * rune /
+          waves.simulation.arenaVisuals.spawnRiftRuneCount +
+          this.animationSeconds * terrain.spawnNestRuneRotationRadPerSec;
+        context.beginPath();
+        context.moveTo(
+          point.x + Math.cos(angle) * terrain.spawnNestCoreRadiusPx,
+          point.y + Math.sin(angle) * terrain.spawnNestCoreRadiusPx,
+        );
+        context.lineTo(
+          point.x + Math.cos(angle) * terrain.spawnNestRadiusPx,
+          point.y + Math.sin(angle) * terrain.spawnNestRadiusPx * terrain.spawnNestHeightRatio,
+        );
+        context.stroke();
+      }
+      context.restore();
+    }
+  }
+
+  private drawSpawnRifts(
+    snapshot: BattleSnapshot,
+    cameraOffset: CameraOffset,
+  ): void {
+    const context = this.context;
+    for (const rift of snapshot.spawnRifts) {
+      const point = this.toScreen(
+        rift.position.x,
+        rift.position.y,
+        snapshot,
+        cameraOffset,
+      );
+      const progress = 1 - clampRatio(rift.secondsRemaining, rift.durationSeconds);
+      const visuals = waves.simulation.arenaVisuals;
+      const radius = rift.radiusPx * (
+        visuals.spawnRiftMinScaleRatio +
+        (1 - visuals.spawnRiftMinScaleRatio) * (1 - progress)
+      );
+      const colors = RIFT_COLORS[rift.type];
+      context.save();
+      context.globalAlpha = 0.78;
+      context.fillStyle = colors.inner;
+      context.beginPath();
+      context.arc(
+        point.x,
+        point.y,
+        radius * visuals.spawnRiftInnerRadiusRatio,
+        0,
+        FULL_CIRCLE_RADIANS,
+      );
+      context.fill();
+      context.globalAlpha = 0.9;
+      context.strokeStyle = colors.outer;
+      context.lineWidth = visuals.spawnRiftRingLineWidthPx;
+      context.beginPath();
+      context.arc(point.x, point.y, radius, 0, FULL_CIRCLE_RADIANS);
+      context.stroke();
+      context.translate(point.x, point.y);
+      context.rotate(this.animationSeconds * visuals.spawnRiftRuneRotationRadPerSec);
+      context.strokeStyle = colors.outer;
+      context.lineWidth = visuals.spawnRiftRuneLineWidthPx;
+      for (let runeIndex = 0; runeIndex < visuals.spawnRiftRuneCount; runeIndex += 1) {
+        context.rotate(FULL_CIRCLE_RADIANS / visuals.spawnRiftRuneCount);
+        context.beginPath();
+        context.moveTo(0, -radius * visuals.spawnRiftRuneInnerRadiusRatio);
+        context.lineTo(
+          radius * visuals.spawnRiftRuneWidthRatio,
+          -radius * visuals.spawnRiftRuneMiddleRadiusRatio,
+        );
+        context.lineTo(0, -radius * visuals.spawnRiftRuneOuterRadiusRatio);
+        context.lineTo(
+          -radius * visuals.spawnRiftRuneWidthRatio,
+          -radius * visuals.spawnRiftRuneMiddleRadiusRatio,
+        );
+        context.closePath();
+        context.stroke();
+      }
+      context.restore();
+    }
+  }
+
+  private drawArenaPillars(snapshot: BattleSnapshot, cameraOffset: CameraOffset): void {
+    const context = this.context;
+    const visuals = waves.simulation.arenaVisuals;
+    const groupedIndices = new Set<number>();
+    for (const group of waves.simulation.arenaTerrainGroups) {
+      const point = this.toScreen(group.x, group.y, snapshot, cameraOffset);
+      for (const index of group.obstacleIndices) groupedIndices.add(index);
+      const sprite = group.kind === "ruined_wall" ? "ruined_wall" : "deadwood";
+      const size = group.kind === "ruined_wall" ? visuals.wallSpriteSizePx : visuals.deadwoodSpriteSizePx;
+      context.save();
+      context.translate(point.x, point.y);
+      context.rotate(group.rotationRad);
+      context.globalAlpha = visuals.matteTerrainAlphaPct / 100;
+      context.drawImage(this.sprites.get(sprite) as CanvasImageSource, -size, -size / 2, size * 2, size);
+      context.restore();
+    }
+    for (const [index, obstacle] of snapshot.arena.obstacles.entries()) {
+      if (groupedIndices.has(index)) continue;
+      const point = this.toScreen(obstacle.x, obstacle.y, snapshot, cameraOffset);
+      this.drawSprite("rubble", point.x, point.y, obstacle.radiusPx * visuals.looseRockSizeRatio * 2, visuals.matteTerrainAlphaPct / 100);
+    }
+  }
   private drawTask(snapshot: BattleSnapshot, cameraOffset: CameraOffset): void {
     const task = snapshot.task;
     if (!task) {
@@ -396,7 +689,33 @@ export class WorldRenderer {
         );
         const radius = enemy.radiusPx * (enemy.kind === "boss" ? 1.5 : 1.25);
         const spriteId = enemySpriteId(enemy);
-        this.drawSprite(spriteId, point.x, point.y, radius * 2);
+        let selfDestructPulse = 1;
+        if (enemy.selfDestruct) {
+          const config = waves.simulation.selfDestruct;
+          const progress = 1 - clampRatio(enemy.selfDestruct.secondsRemaining, enemy.selfDestruct.durationSeconds);
+          selfDestructPulse = config.flashMinimumAlphaPct / 100 +
+            config.flashAlphaVariationPct / 100 *
+            (Math.sin(this.animationSeconds * config.flashCyclesPerSecond * FULL_CIRCLE_RADIANS) + 1) / 2;
+          this.context.save();
+          this.context.globalAlpha = config.warningFillAlphaPct / 100 * selfDestructPulse;
+          this.context.fillStyle = config.warningColor;
+          this.context.beginPath();
+          this.context.arc(point.x, point.y, enemy.selfDestruct.blastRadiusPx, 0, FULL_CIRCLE_RADIANS);
+          this.context.fill();
+          this.context.globalAlpha = selfDestructPulse;
+          this.context.strokeStyle = config.warningColor;
+          this.context.lineWidth = config.warningRingWidthPx;
+          this.context.beginPath();
+          this.context.arc(point.x, point.y, enemy.selfDestruct.blastRadiusPx * (1 - progress * config.warningRingCollapseRatio), 0, FULL_CIRCLE_RADIANS);
+          this.context.stroke();
+          this.context.fillStyle = "#fff2de";
+          this.context.font = `700 ${config.countdownFontPx}px system-ui, sans-serif`;
+          this.context.textAlign = "center";
+          this.context.textBaseline = "middle";
+          this.context.fillText(enemy.selfDestruct.secondsRemaining.toFixed(1), point.x, point.y - radius);
+          this.context.restore();
+        }
+        this.drawSprite(spriteId, point.x, point.y, radius * 2, selfDestructPulse);
         if (enemy.kind === "boss" || enemy.kind === "elite") {
           this.drawHealthBar(
             point.x,
@@ -418,58 +737,17 @@ export class WorldRenderer {
           );
         }
         const context = this.context;
-        context.save();
-        context.globalAlpha = 0.85;
-        context.strokeStyle = enemy.kind === "boss" ? "#ff466d" : "#f4d9ff";
-        context.lineWidth = enemy.kind === "boss" ? 2 : 1;
-        context.beginPath();
-        context.arc(point.x, point.y, radius * 0.82, 0, FULL_CIRCLE_RADIANS);
-        context.stroke();
-        context.restore();
+        if (enemy.kind === "boss" || enemy.kind === "elite") {
+          context.save();
+          context.globalAlpha = enemy.kind === "boss" ? 0.8 : 0.6;
+          context.strokeStyle = enemy.kind === "boss" ? "#ff466d" : "#f4d9ff";
+          context.lineWidth = enemy.kind === "boss" ? 2 : 1;
+          context.beginPath();
+          context.arc(point.x, point.y, radius * 0.82, 0, FULL_CIRCLE_RADIANS);
+          context.stroke();
+          context.restore();
+        }
       }
-    }
-  }
-
-  private drawWeapons(
-    snapshot: BattleSnapshot,
-    cameraOffset: CameraOffset,
-  ): void {
-    for (const weapon of snapshot.weapons) {
-      if (weapon.weaponId === "w_orbs") {
-        this.drawOrbitingWeapon(weapon, snapshot, cameraOffset);
-      }
-    }
-  }
-
-  private drawOrbitingWeapon(
-    weapon: BattleWeaponSnapshot,
-    snapshot: BattleSnapshot,
-    cameraOffset: CameraOffset,
-  ): void {
-    const positions = weapon.orbitingPositions;
-    const first = positions?.[0];
-    if (!positions || !first) {
-      return;
-    }
-    const player = this.toScreen(weapon.position.x, weapon.position.y, snapshot, cameraOffset);
-    const orbitRadius = Math.hypot(
-      first.x - weapon.position.x,
-      first.y - weapon.position.y,
-    );
-    const context = this.context;
-    context.save();
-    context.globalAlpha = 0.32;
-    context.strokeStyle = "#5bdfff";
-    context.lineWidth = 1;
-    context.setLineDash([3, 5]);
-    context.beginPath();
-    context.arc(player.x, player.y, orbitRadius, 0, FULL_CIRCLE_RADIANS);
-    context.stroke();
-    context.restore();
-
-    for (const position of positions) {
-      const point = this.toScreen(position.x, position.y, snapshot, cameraOffset);
-      this.drawSprite("weapon-orb", point.x, point.y, weapon.sizePx * 1.8);
     }
   }
 
@@ -484,7 +762,7 @@ export class WorldRenderer {
         snapshot,
         cameraOffset,
       );
-      this.drawSprite("experience", point.x, point.y, 15);
+      this.drawSprite("experience", point.x, point.y, orb.visualRadiusPx * 2, orb.visualAlphaPct / 100);
     }
     for (const drop of snapshot.eliteDrops) {
       const point = this.toScreen(
@@ -589,6 +867,27 @@ export class WorldRenderer {
   ): void {
     const drawnAreaEffects = new Set<string>();
     for (const attack of attacks) {
+      if (attack.kind === "self_destruct") {
+        const point = this.toScreen(attack.position.x, attack.position.y, snapshot, cameraOffset);
+        const config = waves.simulation.selfDestruct;
+        const duration = attack.lifetimeSeconds ?? config.explosionVisualDurationSec;
+        const remainingRatio = clampRatio(attack.secondsRemaining, duration);
+        const radius = attack.sizePx * (1 - remainingRatio * config.warningRingCollapseRatio);
+        this.context.save();
+        this.context.globalAlpha = config.warningFillAlphaPct / 100 * remainingRatio;
+        this.context.fillStyle = config.explosionColor;
+        this.context.beginPath();
+        this.context.arc(point.x, point.y, radius, 0, FULL_CIRCLE_RADIANS);
+        this.context.fill();
+        this.context.globalAlpha = remainingRatio;
+        this.context.strokeStyle = config.warningColor;
+        this.context.lineWidth = config.explosionRingWidthPx;
+        this.context.beginPath();
+        this.context.arc(point.x, point.y, radius, 0, FULL_CIRCLE_RADIANS);
+        this.context.stroke();
+        this.context.restore();
+        continue;
+      }
       if (attack.kind === "enemy_projectile") {
         const point = this.toScreen(attack.position.x, attack.position.y, snapshot, cameraOffset);
         this.drawSprite("enemy-projectile", point.x, point.y, Math.max(14, attack.sizePx * 2.4));
@@ -645,21 +944,90 @@ export class WorldRenderer {
         this.drawSprite("weapon-missile", current.x, current.y, size * 1.7);
         return;
       }
-      case "pulse": {
-        const progress = 1 - clampRatio(attack.secondsRemaining, waves.simulation.attackVisualLifetimeSec);
-        const expandedSize = size * (0.55 + 0.45 * progress);
-        this.drawSprite("weapon-pulse", origin.x, origin.y, expandedSize * 2, 0.09);
+      case "fireball": {
+        const visual = weaponsConfig.weapons.find(({ id }) => id === "w_fireball")?.fireballVisual;
+        if (!visual) return;
+        const remainingRatio = clampRatio(
+          attack.secondsRemaining,
+          attack.lifetimeSeconds ?? waves.simulation.attackVisualLifetimeSec,
+        );
+        if (attack.phase === "pending") {
+          const projectileRadius = attack.projectileRadiusPx ?? size;
+          const directionLength = Math.hypot(current.x - origin.x, current.y - origin.y);
+          const trailLength = Math.min(
+            directionLength,
+            projectileRadius * visual.trailLengthProjectileRadiusRatio,
+          );
+          const trailStart = directionLength > 0
+            ? {
+                x: current.x - (current.x - origin.x) / directionLength * trailLength,
+                y: current.y - (current.y - origin.y) / directionLength * trailLength,
+              }
+            : current;
+          context.save();
+          context.globalAlpha = visual.trailOuterAlpha;
+          context.strokeStyle = visual.trailOuterColor;
+          context.lineWidth = projectileRadius * visual.trailOuterWidthProjectileRadiusRatio;
+          context.beginPath();
+          context.moveTo(trailStart.x, trailStart.y);
+          context.lineTo(current.x, current.y);
+          context.stroke();
+          context.globalAlpha = visual.trailInnerAlpha;
+          context.strokeStyle = visual.trailInnerColor;
+          context.lineWidth = projectileRadius * visual.trailInnerWidthProjectileRadiusRatio;
+          context.beginPath();
+          context.moveTo(trailStart.x, trailStart.y);
+          context.lineTo(current.x, current.y);
+          context.stroke();
+          context.restore();
+          this.drawSprite(
+            "weapon-fireball",
+            current.x,
+            current.y,
+            projectileRadius * visual.projectileSpriteScale,
+          );
+          return;
+        }
+        const progress = 1 - remainingRatio;
+        const blastRadius = size * Math.max(
+          progress,
+          remainingRatio * visual.explosionMinimumRadiusRatio,
+        );
         context.save();
-        context.globalAlpha = attack.phase === "impact" ? 0.16 : 0.22;
-        context.strokeStyle = "#bd69ff";
-        context.lineWidth = Math.max(2, expandedSize * 0.07);
+        context.globalAlpha = remainingRatio * visual.explosionFillAlpha;
+        context.fillStyle = visual.explosionFillColor;
+        context.beginPath();
+        context.arc(current.x, current.y, blastRadius, 0, FULL_CIRCLE_RADIANS);
+        context.fill();
+        context.globalAlpha = remainingRatio;
+        context.strokeStyle = visual.explosionOuterColor;
+        context.lineWidth = visual.explosionOuterRingWidthPx * remainingRatio;
+        context.beginPath();
+        context.arc(current.x, current.y, blastRadius, 0, FULL_CIRCLE_RADIANS);
+        context.stroke();
+        context.strokeStyle = visual.explosionInnerColor;
+        context.lineWidth = visual.explosionInnerRingWidthPx * remainingRatio;
+        context.beginPath();
+        context.arc(current.x, current.y, blastRadius * visual.explosionInnerRadiusRatio, 0, FULL_CIRCLE_RADIANS);
+        context.stroke();
+        context.restore();
+        return;
+      }
+      case "pulse": {
+        const progress = clampRatio(attack.secondsRemaining, attack.lifetimeSeconds ?? waves.simulation.pulseVisualAfterglowSec);
+        const expandedSize = size * (1 - 0.9 * progress);
+        context.save();
+        context.globalAlpha = 0.54 * progress;
+        context.strokeStyle = "#f0c4ff";
+        context.lineWidth = Math.max(3, size * 0.055);
         context.beginPath();
         context.arc(origin.x, origin.y, expandedSize, 0, FULL_CIRCLE_RADIANS);
         context.stroke();
-        context.globalAlpha *= 0.56;
-        context.lineWidth *= 0.55;
+        context.globalAlpha = 0.72 * progress;
+        context.strokeStyle = "#a953ff";
+        context.lineWidth = Math.max(2, size * 0.022);
         context.beginPath();
-        context.arc(origin.x, origin.y, expandedSize * 0.78, 0, FULL_CIRCLE_RADIANS);
+        context.arc(origin.x, origin.y, expandedSize * 0.86, 0, FULL_CIRCLE_RADIANS);
         context.stroke();
         context.restore();
         return;
@@ -667,46 +1035,87 @@ export class WorldRenderer {
       case "meteor": {
         const pending = attack.phase === "pending";
         context.save();
-        context.globalAlpha = 0.42;
-        context.strokeStyle = "#ff9a5e";
-        context.lineWidth = 2;
+        const warning = attack.phase === "pending";
+        context.globalAlpha = warning ? 0.72 : 0.68;
+        context.strokeStyle = warning ? "#ffd27b" : "#fff1c4";
+        context.lineWidth = warning ? 3 : 2;
         if (pending) {
-          context.setLineDash([4, 4]);
+          context.setLineDash([7, 5]);
         }
         context.beginPath();
         context.arc(target.x, target.y, size, 0, FULL_CIRCLE_RADIANS);
         context.stroke();
         context.setLineDash([]);
         if (!pending) {
-          context.globalAlpha = 0.3;
+          context.globalAlpha = 0.7;
           context.strokeStyle = "#ffe1a1";
-          context.lineWidth = Math.max(2, size * 0.12);
+          context.lineWidth = Math.max(3, size * 0.18);
           context.beginPath();
           context.moveTo(target.x, 0);
           context.lineTo(target.x, target.y);
           context.stroke();
         }
         context.restore();
-        this.drawSprite("weapon-meteor", target.x, target.y, size * 1.8, pending ? 0.16 : 0.38);
+        this.drawSprite("weapon-meteor", target.x, target.y, size * 1.8, pending ? 0.32 : 0.56);
         return;
       }
       case "sword": {
         const angle = Math.atan2(target.y - origin.y, target.x - origin.x);
+        const definition = weaponsConfig.weapons.find(({ id }) => id === "w_sword");
+        const visual = definition?.swordVisual;
+        if (definition?.slashArcDeg === undefined || !visual) return;
+        const halfArc = definition.slashArcDeg * Math.PI / 360;
         context.save();
-        context.globalAlpha = 0.31;
-        context.strokeStyle = "#9feaff";
-        context.lineWidth = Math.max(3, size * 0.18);
+        const lifetime = attack.lifetimeSeconds ?? waves.simulation.swordVisualLifetimeSec;
+        const progress = clampRatio(attack.secondsRemaining, lifetime);
+        context.globalAlpha = visual.fillAlphaPct / 100 * progress;
+        context.fillStyle = visual.fillColor;
         context.beginPath();
+        context.moveTo(origin.x, origin.y);
         context.arc(
           origin.x,
           origin.y,
           size,
-          angle - Math.PI / 3,
-          angle + Math.PI / 3,
+          angle - halfArc,
+          angle + halfArc,
+        );
+        context.closePath();
+        context.fill();
+
+        context.globalAlpha = visual.innerFillAlphaPct / 100 * progress;
+        context.fillStyle = visual.innerFillColor;
+        context.beginPath();
+        context.moveTo(origin.x, origin.y);
+        context.arc(
+          origin.x,
+          origin.y,
+          size * visual.innerRadiusRatio,
+          angle - halfArc,
+          angle + halfArc,
+        );
+        context.closePath();
+        context.fill();
+
+        context.globalAlpha = visual.outerBladeAlphaPct / 100 * progress;
+        context.strokeStyle = visual.outerBladeColor;
+        context.lineWidth = size * visual.outerBladeWidthRatio;
+        context.beginPath();
+        context.arc(origin.x, origin.y, size, angle - halfArc, angle + halfArc);
+        context.stroke();
+
+        context.globalAlpha = visual.innerBladeAlphaPct / 100 * progress;
+        context.strokeStyle = visual.innerBladeColor;
+        context.lineWidth = size * visual.innerBladeWidthRatio;
+        context.beginPath();
+        context.arc(
+          origin.x,
+          origin.y,
+          size * visual.innerBladeRadiusRatio,
+          angle - halfArc,
+          angle + halfArc,
         );
         context.stroke();
         context.restore();
-        this.drawSprite("weapon-sword", target.x, target.y, size * 0.5, 0.25);
         return;
       }
       case "beam": {
@@ -718,18 +1127,21 @@ export class WorldRenderer {
           x: origin.x + directionX * beamLength,
           y: origin.y + directionY * beamLength,
         };
-        this.drawSprite("weapon-beam", origin.x, origin.y, size * 2, 0.26);
+        const beamAlpha = attack.phase === "pending"
+          ? 0.92
+          : 0.55 + 0.35 * clampRatio(attack.secondsRemaining, attack.lifetimeSeconds ?? weaponsConfig.weapons.find(({ id }) => id === "w_beam")?.beamDurationSec ?? waves.simulation.attackVisualLifetimeSec);
+        this.drawSprite("weapon-beam", origin.x, origin.y, size * 1.7, 0.08);
         context.save();
-        context.globalAlpha = 0.18;
-        context.strokeStyle = "#53bfff";
-        context.lineWidth = size * 2.2;
+        context.globalAlpha = beamAlpha * 0.62;
+        context.strokeStyle = "#34aaff";
+        context.lineWidth = size * 2.6;
         context.beginPath();
         context.moveTo(origin.x, origin.y);
         context.lineTo(end.x, end.y);
         context.stroke();
-        context.globalAlpha = 0.82;
-        context.strokeStyle = "#f5fdff";
-        context.lineWidth = Math.max(2, size * 0.35);
+        context.globalAlpha = beamAlpha;
+        context.strokeStyle = "#f9feff";
+        context.lineWidth = Math.max(3, size * 0.4);
         context.beginPath();
         context.moveTo(origin.x, origin.y);
         context.lineTo(end.x, end.y);
@@ -737,9 +1149,6 @@ export class WorldRenderer {
         context.restore();
         return;
       }
-      case "orb":
-        this.drawSprite("weapon-orb", current.x, current.y, size * 1.6, 0.5);
-        return;
     }
   }
 
@@ -938,6 +1347,8 @@ function updateDamageText(
     ? "#a4ff58"
     : snapshot.source === "reflection"
       ? "#fff08b"
+      : snapshot.source === "self_destruct"
+        ? waves.simulation.selfDestruct.explosionColor
       : "#f3f8ff";
 }
 
@@ -951,6 +1362,8 @@ function enemySpriteId(enemy: BattleEnemySnapshot): WorldSpriteId {
   switch (enemy.typeId) {
     case "raider":
       return "enemy-raider";
+    case "bomber":
+      return "enemy-bomber";
     case "ranger":
       return "enemy-ranger";
     case "charger":

@@ -14,16 +14,16 @@ describe("layered player stats", () => {
       activeSkillIds: ["s_demon"],
     });
 
-    expect(stats.layers.base.maxHp).toBe(145);
+    expect(stats.layers.base.maxHp).toBe(104);
     expect(stats.layers.talents.maxHpBonusPct).toBe(30);
-    expect(stats.layers.buffs.maxHpBonusPct).toBe(35);
+    expect(stats.layers.buffs.maxHpBonusPct).toBe(20);
     expect(stats.layers.skills.maxHpBonusPct).toBe(0);
-    expect(stats.layers.skills.attackSpeedBonusPct).toBe(80);
-    expect(stats.layers.skills.damageBonusPct).toBe(80);
-    expect(stats.layers.skills.critRateBonusPct).toBe(8);
-    expect(stats.layers.skills.critDamageBonusPct).toBe(60);
-    expect(stats.maxHp).toBe(145 * 1.3 * 1.35);
-    expect(stats.damageBonusPct).toBe(102);
+    expect(stats.layers.skills.attackSpeedBonusPct).toBe(40);
+    expect(stats.layers.skills.damageBonusPct).toBe(40);
+    expect(stats.layers.skills.critRateBonusPct).toBe(4);
+    expect(stats.layers.skills.critDamageBonusPct).toBe(30);
+    expect(stats.maxHp).toBe(104 * 1.3 * 1.2);
+    expect(stats.damageBonusPct).toBe(68);
     expect(stats.cooldownReductionPct).toBe(40);
     expect(stats.activeSkillCooldownSec).toBe(27);
   });
@@ -35,10 +35,23 @@ describe("layered player stats", () => {
     });
 
     expect(stats.attackSpeedBonusPct).toBe(250);
-    expect(stats.attackSpeedOverflowPct).toBe(350);
+    expect(stats.attackSpeedOverflowPct).toBe(50);
     expect(stats.attackSpeedMultiplier).toBe(3.5);
-    expect(stats.finalDamageMultiplier).toBe(31.5);
-    expect(stats.moveSpeedPxPerSec).toBe(360);
+    expect(stats.finalDamageMultiplier).toBe(6);
+    expect(stats.moveSpeedPxPerSec).toBe(450);
+  });
+
+  it("multiplies attack power and global damage as independent damage layers", () => {
+    const stats = calculatePlayerStats({
+      playerLevel: 1,
+      buffs: [
+        { id: "b_atk", rarity: "common" },
+        { id: "b_dmg", rarity: "rare" },
+      ],
+    });
+
+    expect(stats.attackPowerMultiplier).toBeCloseTo(1.2);
+    expect(stats.finalDamageMultiplier).toBeCloseTo(1.2 * 1.32);
   });
 
   it("converts critical-rate overflow one-to-one into critical damage", () => {
@@ -49,7 +62,32 @@ describe("layered player stats", () => {
     });
 
     expect(stats.critRatePct).toBe(100);
-    expect(stats.critDamagePct).toBe(150 + 450 + 75);
+    expect(stats.critDamagePct).toBe(150 + 225 + 75);
+  });
+
+  it("applies the configured move-speed cap and clamps permanent and temporary luck", () => {
+    const stats = calculatePlayerStats({
+      playerLevel: 1,
+      talentLevels: { t_spd: 5, t_luck: 5 },
+      buffs: [
+        { id: "b_spd", rarity: "legendary", stacks: 10 },
+        { id: "b_luck", rarity: "legendary", stacks: 5 },
+      ],
+      temporaryLuckBonus: 3,
+    });
+
+    expect(stats.permanentMoveSpeedPct).toBe(445);
+    expect(stats.moveSpeedPxPerSec).toBe(720);
+    expect(stats.permanentLuck).toBe(30);
+    expect(stats.luck).toBe(30);
+  });
+
+  it("adds temporary task luck without turning it into a permanent Buff stack", () => {
+    const stats = calculatePlayerStats({ playerLevel: 1, temporaryLuckBonus: 3 });
+
+    expect(stats.permanentLuck).toBe(0);
+    expect(stats.luck).toBe(3);
+    expect(stats.layers.buffs.luckBonus).toBe(0);
   });
 
   it("preserves living health proportion as skill health multipliers start and end", () => {
@@ -57,14 +95,14 @@ describe("layered player stats", () => {
     const baseMaxHp = player.maxHp;
 
     player.setActiveSkills(["s_holy"]);
-    expect(player.maxHp).toBe(baseMaxHp * (1 + 2.4));
+    expect(player.maxHp).toBe(baseMaxHp * (1 + 1.2));
     expect(player.currentHp).toBe(Math.ceil((132.5 / baseMaxHp) * player.maxHp));
 
     const currentHpBeforeLife = player.currentHp;
     player.setActiveSkills(["s_holy", "s_life"]);
-    expect(player.maxHp).toBe(baseMaxHp * (1 + 2.4 + 2));
+    expect(player.maxHp).toBe(baseMaxHp * (1 + 1.2 + 1));
     expect(player.currentHp).toBe(
-      Math.ceil((currentHpBeforeLife / (baseMaxHp * (1 + 2.4))) * player.maxHp),
+      Math.ceil((currentHpBeforeLife / (baseMaxHp * (1 + 1.2))) * player.maxHp),
     );
 
     player.setActiveSkills(["s_life"]);

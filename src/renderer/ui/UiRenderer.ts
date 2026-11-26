@@ -19,7 +19,7 @@ const SKILL_COLORS: Readonly<Record<string, string>> = {
 };
 const WEAPON_COLORS: Readonly<Record<string, string>> = {
   w_missile: "#ff67d7",
-  w_orbs: "#65eaff",
+  w_fireball: "#ff7a36",
   w_pulse: "#bb73ff",
   w_meteor: "#ff9860",
   w_sword: "#b4edff",
@@ -107,7 +107,10 @@ export class UiRenderer {
     context.fillText(`HP ${Math.ceil(snapshot.player.currentHp)} / ${Math.ceil(snapshot.player.maxHp)}`, x + EDGE, y + 10);
     context.textAlign = "right";
     context.fillStyle = "#9bb4d9";
-    context.fillText(formatTime(game.runDurationSec - snapshot.elapsedSeconds), x + width - EDGE, y + 10);
+    const timeLabel = snapshot.elapsedSeconds < game.finalBossSpawnSec
+      ? `Boss ${formatTime(game.finalBossSpawnSec - snapshot.elapsedSeconds)}`
+      : "BOSS 战";
+    context.fillText(timeLabel, x + width - EDGE, y + 10);
     context.textAlign = "left";
     drawBar(
       context,
@@ -154,6 +157,7 @@ export class UiRenderer {
 
   private drawWeaponChip(weapon: BattleWeaponSnapshot, x: number, y: number): void {
     const context = this.context;
+    context.save();
     roundedRect(context, x, y, 40, 23, 5);
     context.fillStyle = "rgba(33, 40, 62, 0.82)";
     context.fill();
@@ -162,12 +166,13 @@ export class UiRenderer {
     context.stroke();
     context.globalAlpha = 1;
     context.fillStyle = WEAPON_COLORS[weapon.weaponId] ?? "#dce8fa";
-    context.beginPath();
-    context.arc(x + 8, y + 11.5, 3, 0, Math.PI * 2);
-    context.fill();
+    context.fillRect(x + 3, y + 4, 3, 15);
     context.fillStyle = "#e4eafb";
     context.font = "9px system-ui, sans-serif";
-    context.fillText(`Lv.${weapon.level}`, x + 14, y + 12);
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.fillText(weaponShortName(weapon.weaponId) + weapon.level, x + 22, y + 11.5);
+    context.restore();
   }
 
   private drawPauseButton(layout: UiLayout): void {
@@ -278,16 +283,16 @@ export class UiRenderer {
   private drawJoystick(joystick: { readonly center: UiPoint; readonly movement: UiPoint }): void {
     const context = this.context;
     context.save();
-    context.globalAlpha = 0.48;
-    context.fillStyle = "rgba(102, 189, 255, 0.16)";
+    context.globalAlpha = 0.28;
+    context.fillStyle = "rgba(102, 189, 255, 0.08)";
     context.strokeStyle = "#86dcff";
     context.lineWidth = 2;
     context.beginPath();
     context.arc(joystick.center.x, joystick.center.y, 38, 0, Math.PI * 2);
     context.fill();
     context.stroke();
-    context.globalAlpha = 0.85;
-    context.fillStyle = "#c4f1ff";
+    context.globalAlpha = 0.48;
+    context.fillStyle = "rgba(196, 241, 255, 0.72)";
     context.beginPath();
     context.arc(
       joystick.center.x + joystick.movement.x * 24,
@@ -511,6 +516,18 @@ function drawBar(
   roundedRect(context, x, y, Math.max(0, width * clamp(ratio, 0, 1)), height, height / 2);
   context.fillStyle = fill;
   context.fill();
+}
+
+function weaponShortName(weaponId: string): string {
+  switch (weaponId) {
+    case "w_missile": return "飞弹";
+    case "w_fireball": return "火球";
+    case "w_pulse": return "脉冲";
+    case "w_meteor": return "陨星";
+    case "w_sword": return "巨剑";
+    case "w_beam": return "射线";
+    default: return "武器";
+  }
 }
 
 function roundedRect(

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { BattleSnapshot } from "../../../src/core/battle";
+import { waves, weapons as weaponsConfig } from "../../../src/config";
+import type { BattleAttackSnapshot, BattleSnapshot } from "../../../src/core/battle";
 import { calculatePlayerStats } from "../../../src/core/stats";
 import {
   WorldRenderer,
@@ -9,6 +10,29 @@ import {
 } from "../../../src/renderer/world";
 
 describe("world renderer", () => {
+  it("orients the north ancient road toward the north spawn nest", () => {
+    const rotations: number[] = [];
+    const mainContext = createMockContext((method, args) => {
+      if (method === "rotate") rotations.push(Number(args[0]));
+    });
+    const renderer = new WorldRenderer(mainContext.context, {
+      viewportWidthPx: 375,
+      viewportHeightPx: 667,
+      devicePixelRatio: 1,
+      createOffscreenCanvas: createOffscreenCanvas(),
+    });
+
+    renderer.render(createSnapshot({
+      player: {
+        ...createSnapshot().player,
+        position: { x: 1200, y: 1200 },
+      },
+    }), 1 / 60);
+
+    expect(rotations[0]).toBeCloseTo(-Math.PI);
+    expect(rotations[0]).not.toBeCloseTo(0);
+  });
+
   it("initializes the offscreen sprite cache once and never writes main-loop shadowBlur", () => {
     const mainContext = createMockContext();
     let offscreenCanvasCount = 0;
@@ -29,6 +53,115 @@ describe("world renderer", () => {
     expect(initializedCanvasCount).toBeGreaterThan(0);
     expect(offscreenCanvasCount).toBe(initializedCanvasCount);
     expect(renderer.sprites.size).toBe(initializedCanvasCount);
+    expect(mainContext.shadowBlurWrites).toBe(0);
+  });
+
+  it("draws the arena edge, configured pillars, and a warning rift without shadowBlur", () => {
+    const arcCenters: { x: number; y: number }[] = [];
+    let terrainGroupDraws = 0;
+    let terrainTileDraws = 0;
+    const countdownLabels: string[] = [];
+    let renderer: WorldRenderer;
+    const mainContext = createMockContext((method, args) => {
+      if (method === "arc") {
+        arcCenters.push({ x: Number(args[0]), y: Number(args[1]) });
+      }
+      if (method === "drawImage" && (args[0] === renderer.sprites.get("ruined_wall") || args[0] === renderer.sprites.get("deadwood"))) {
+        terrainGroupDraws += 1;
+      }
+      if (method === "drawImage" && args[0] === renderer.sprites.get("terrain")) {
+        terrainTileDraws += 1;
+      }
+      if (method === "fillText") countdownLabels.push(String(args[0]));
+    });
+    renderer = new WorldRenderer(mainContext.context, {
+      viewportWidthPx: 375,
+      viewportHeightPx: 667,
+      devicePixelRatio: 1,
+      createOffscreenCanvas: createOffscreenCanvas(),
+    });
+    const snapshot = createSnapshot({
+      player: {
+        ...createSnapshot().player,
+        position: { x: 1200, y: 1200 },
+      },
+      arena: {
+        widthPx: 2400,
+        heightPx: 2400,
+        obstacles: waves.simulation.arenaObstacles,
+      },
+      spawnRifts: [{
+        id: "rift-1",
+        position: { x: 1220, y: 1200 },
+        radiusPx: waves.simulation.spawnRifts.normalRadiusPx,
+        type: "normal",
+        secondsRemaining: waves.simulation.spawnRifts.normalWarningSec / 2,
+        durationSeconds: waves.simulation.spawnRifts.normalWarningSec,
+      }],
+      spawnPoints: waves.simulation.arenaSpawnPoints.map((spawnPoint, index) => ({
+        id: spawnPoint.id,
+        position: { x: spawnPoint.x, y: spawnPoint.y },
+        active: index === 0,
+      })),
+      enemies: [{
+        id: "bomber-armed", kind: "normal", typeId: "bomber",
+        position: { x: 1200, y: 1200 }, radiusPx: 16, currentHp: 95, maxHp: 95, healthMultiplier: 1,
+        selfDestruct: { state: "primed", secondsRemaining: 1, durationSeconds: 2, blastRadiusPx: 135 },
+      }],
+    });
+
+    renderer.render(snapshot, 1 / 60);
+
+    expect(terrainGroupDraws).toBe(waves.simulation.arenaTerrainGroups.length);
+    expect(terrainTileDraws).toBeGreaterThan(0);
+    expect(countdownLabels).toContain("1.0");
+    expect(arcCenters).toContainEqual({ x: 207.5, y: 333.5 });
+    expect(mainContext.shadowBlurWrites).toBe(0);
+  });
+
+  it("draws a filled sword sector using the configured 120-degree angle without shadowBlur", () => {
+    const calls: { method: string; args: readonly unknown[] }[] = [];
+    const mainContext = createMockContext((method, args) => calls.push({ method, args }));
+    const renderer = new WorldRenderer(mainContext.context, {
+      viewportWidthPx: 375,
+      viewportHeightPx: 667,
+      devicePixelRatio: 1,
+      createOffscreenCanvas: createOffscreenCanvas(),
+    });
+    const sword = weaponsConfig.weapons.find(({ id }) => id === "w_sword")!;
+    const snapshot = createSnapshot({
+      attacks: [{
+        id: "sword-sector",
+        kind: "weapon",
+        position: { x: 1300, y: 1200 },
+        origin: { x: 1200, y: 1200 },
+        targetPosition: { x: 1300, y: 1200 },
+        targetId: "",
+        sizePx: sword.size.basePx,
+        secondsRemaining: waves.simulation.swordVisualLifetimeSec,
+        phase: "pending",
+        weaponId: "w_sword",
+        attackKind: "sword",
+      }],
+    });
+
+    renderer.render(snapshot, 1 / 60);
+
+    const origin = { x: 187.5, y: 333.5 };
+    const halfArc = sword.slashArcDeg! * Math.PI / 360;
+    const sectorArc = calls.find(({ method, args }) =>
+      method === "arc" && args[0] === origin.x && args[1] === origin.y &&
+      args[2] === sword.size.basePx &&
+      Math.abs(Number(args[3]) + halfArc) < Number.EPSILON * 16 &&
+      Math.abs(Number(args[4]) - halfArc) < Number.EPSILON * 16,
+    );
+    const sectorStartIndex = calls.findIndex(({ method, args }) =>
+      method === "moveTo" && args[0] === origin.x && args[1] === origin.y,
+    );
+    const sectorTail = calls.slice(sectorStartIndex, sectorStartIndex + 4).map(({ method }) => method);
+
+    expect(sectorArc).toBeDefined();
+    expect(sectorTail).toEqual(["moveTo", "arc", "closePath", "fill"]);
     expect(mainContext.shadowBlurWrites).toBe(0);
   });
 
@@ -113,7 +246,8 @@ describe("world renderer", () => {
     const snapshot = createSnapshot();
     const normal = {
       id: "enemy-1", kind: "normal" as const, typeId: "stalker",
-      position: { x: 620, y: 600 }, radiusPx: 12, currentHp: 100, maxHp: 100,
+      position: { x: 1220, y: 1200 }, radiusPx: 12, currentHp: 100, maxHp: 100,
+      healthMultiplier: 1,
     };
     const elite = { ...normal, id: "enemy-2", kind: "elite" as const };
     renderer.render({ ...snapshot, enemies: [normal, elite] }, 0);
@@ -155,10 +289,11 @@ describe("world renderer", () => {
         id: `enemy-${index}`,
         kind: index === 0 ? "boss" : index % 24 === 0 ? "elite" : "normal",
         typeId: ["stalker", "raider", "ranger", "charger"][index % 4]!,
-        position: { x: 400 + index * 3, y: 400 + (index % 11) * 7 },
+        position: { x: 1000 + index * 3, y: 1000 + (index % 11) * 7 },
         radiusPx: 12,
         currentHp: 70,
         maxHp: 100,
+        healthMultiplier: 1,
         ...(index === 0
           ? {
               bossWarning: {
@@ -177,7 +312,7 @@ describe("world renderer", () => {
       })),
       weapons: [
         "w_missile",
-        "w_orbs",
+        "w_fireball",
         "w_pulse",
         "w_meteor",
         "w_sword",
@@ -185,19 +320,18 @@ describe("world renderer", () => {
       ].map((weaponId) => ({
         weaponId,
         level: 4,
-        position: { x: 600, y: 600 },
+        position: { x: 1200, y: 1200 },
         sizePx: 240,
         damageMultiplier: 8,
-        orbitingPositions: [{ x: 665, y: 600 }, { x: 535, y: 600 }],
       })),
       attacks: [
         "missile",
-        "orb",
+        "fireball",
         "pulse",
         "meteor",
         "sword",
         "beam",
-      ].map((attackKind, index) => ({
+      ].map((attackKind, index): BattleAttackSnapshot => ({
         id: `attack-${index}`,
         kind: "weapon" as const,
         position: { x: 600 + index, y: 600 + index },
@@ -209,7 +343,7 @@ describe("world renderer", () => {
         phase: "pending" as const,
         weaponId: [
           "w_missile",
-          "w_orbs",
+          "w_fireball",
           "w_pulse",
           "w_meteor",
           "w_sword",
@@ -217,16 +351,32 @@ describe("world renderer", () => {
         ][index],
         attackKind: attackKind as
           | "missile"
-          | "orb"
+          | "fireball"
           | "pulse"
           | "meteor"
           | "sword"
           | "beam",
-      })),
+      })).concat([{
+        id: "fireball-impact",
+        kind: "weapon" as const,
+        position: { x: 610, y: 610 },
+        origin: { x: 600, y: 600 },
+        targetPosition: { x: 610, y: 610 },
+        targetId: "",
+        sizePx: weaponsConfig.weapons.find(({ id }) => id === "w_fireball")!.size.basePx,
+        projectileRadiusPx: weaponsConfig.weapons.find(({ id }) => id === "w_fireball")!.projectileRadiusPx,
+        secondsRemaining: 0.1,
+        lifetimeSeconds: weaponsConfig.weapons.find(({ id }) => id === "w_fireball")!.explosionVisualDurationSec,
+        phase: "impact" as const,
+        weaponId: "w_fireball",
+        attackKind: "fireball" as const,
+      }]),
       experienceOrbs: Array.from({ length: 24 }, (_, index) => ({
         id: `xp-${index}`,
         position: { x: 300 + index, y: 300 },
         value: 10,
+        visualRadiusPx: waves.simulation.experienceOrbMerge.visualRadiusBasePx,
+        visualAlphaPct: waves.simulation.experienceOrbMerge.visualAlphaBasePct,
       })),
       eliteDrops: [
         {
@@ -322,8 +472,11 @@ function createSnapshot(
     outcome: "running",
     elapsedSeconds: 0,
     waveId: "early_growth",
+    arena: { widthPx: 2400, heightPx: 2400, obstacles: [] },
+    spawnRifts: [],
+    spawnPoints: [],
     player: {
-      position: { x: 600, y: 600 },
+      position: { x: 1200, y: 1200 },
       heading: { x: 1, y: 0 },
       currentHp: 100,
       maxHp: 100,
@@ -380,6 +533,7 @@ function createMockContext(
     "setLineDash",
     "setTransform",
     "stroke",
+    "strokeRect",
     "translate",
   ]);
   const target: Record<string, unknown> = {};

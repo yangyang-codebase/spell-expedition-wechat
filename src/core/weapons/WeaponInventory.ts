@@ -16,6 +16,10 @@ export interface WeaponStats {
   readonly radiusMultiplier: number;
   readonly sizePx: number;
   readonly orbitDistancePx?: number;
+  readonly projectileSpeedPxPerSec?: number;
+  readonly projectileRadiusPx?: number;
+  readonly maxRangePx?: number;
+  readonly explosionVisualDurationSec?: number;
   readonly attackIntervalSec?: number;
   readonly beamDurationSec?: number;
   readonly damageTickIntervalSec?: number;
@@ -90,6 +94,18 @@ export class WeaponInventory {
       ...(definition.attackIntervalSec === undefined
         ? {}
         : { attackIntervalSec: definition.attackIntervalSec }),
+      ...(definition.projectileSpeedPxPerSec === undefined
+        ? {}
+        : { projectileSpeedPxPerSec: definition.projectileSpeedPxPerSec }),
+      ...(definition.projectileRadiusPx === undefined
+        ? {}
+        : { projectileRadiusPx: definition.projectileRadiusPx * radiusMultiplier }),
+      ...(definition.maxRangePx === undefined
+        ? {}
+        : { maxRangePx: definition.maxRangePx }),
+      ...(definition.explosionVisualDurationSec === undefined
+        ? {}
+        : { explosionVisualDurationSec: definition.explosionVisualDurationSec }),
       ...(definition.beamDurationSec === undefined
         ? {}
         : { beamDurationSec: definition.beamDurationSec }),

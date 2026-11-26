@@ -25,17 +25,17 @@
       "name": "魔化",
       "durationSec": 15,
       "effectsPerPlayerLevelPct": {
-        "attackSpeed": 20,
-        "damage": 20,
-        "critRate": 2,
-        "critDamage": 15,
-        "moveSpeed": 10
+        "attackSpeed": 10,
+        "damage": 10,
+        "critRate": 1,
+        "critDamage": 7.5,
+        "moveSpeed": 5
       },
       "bounds": {
         "attackSpeedBonusCapPct": 250,
         "attackSpeedOverflowDestination": "final_damage_multiplier",
         "attackSpeedOverflowDamageFormula": "1 + delta",
-        "moveSpeedBonusCapPct": 100,
+        "moveSpeedBonusCapPct": 300,
         "critRateCapPct": 100,
         "critRateOverflowConversion": "one_to_one_crit_damage"
       }
@@ -44,12 +44,12 @@
       "id": "s_holy",
       "name": "圣御",
       "durationSec": 30,
-      "damageReductionPct": 90,
-      "lifestealPctPerPlayerLevel": 5,
-      "maxHpBonusPctPerPlayerLevel": 20,
+      "damageReductionPct": 45,
+      "lifestealPctPerPlayerLevel": 2.5,
+      "maxHpBonusPctPerPlayerLevel": 10,
       "reflection": {
         "layersPerWeaponHit": 1,
-        "damagePctOfCurrentMaxHpPerLayer": 5,
+        "damagePctOfCurrentMaxHpPerLayer": 2.5,
         "maxLayers": 20,
         "layerTriggerCooldownSec": 0.15,
         "clearsOnEnd": true,
@@ -63,12 +63,12 @@
       "id": "s_life",
       "name": "生命",
       "durationSec": 45,
-      "maxHpBonusPct": 200,
+      "maxHpBonusPct": 100,
       "experienceMagnetOnActivation": true,
-      "experienceGainMultiplierPct": 400,
+      "experienceGainMultiplierPct": 200,
       "carnivorousPlant": {
         "spawnCountFormula": "player_level",
-        "damagePctOfCurrentMaxHpPerPlayerLevel": 2,
+        "damagePctOfCurrentMaxHpPerPlayerLevel": 1,
         "lifestealPct": 100,
         "lifestealRecipient": "player",
         "lifetimeSec": 20,
@@ -84,7 +84,7 @@
           "base": 1,
           "perPlayerLevelAboveEntityLimit": 0.04
         },
-        "maxHealingPctOfCurrentMaxHpPerSecond": 25,
+        "maxHealingPctOfCurrentMaxHpPerSecond": 12.5,
         "normalAndEliteDamagePct": 100,
         "bossDamagePct": 15
       }

@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { weapons as weaponsConfig } from "../../../src/config";
 import { SeededRng } from "../../../src/core/engine";
 import {
-  DEFAULT_WEAPON_KINEMATICS,
   WeaponCombatSystem,
   WeaponInventory,
   type CombatTarget,
@@ -15,6 +14,7 @@ const baseStats = {
   critRatePct: 0,
   critDamagePct: 150,
 };
+const fireballDefinition = weaponsConfig.weapons.find(({ id }) => id === "w_fireball")!;
 
 function createFrame(targets: readonly CombatTarget[]): WeaponFrameContext {
   return {
@@ -26,7 +26,7 @@ function createFrame(targets: readonly CombatTarget[]): WeaponFrameContext {
 }
 
 function acquireAllWeapons(inventory: WeaponInventory): void {
-  for (const weaponId of ["w_orbs", "w_pulse", "w_meteor", "w_sword", "w_beam"]) {
+  for (const weaponId of ["w_fireball", "w_pulse", "w_meteor", "w_sword", "w_beam"]) {
     expect(inventory.applyUpgrade(weaponId).kind).toBe("acquired");
   }
 }
@@ -74,33 +74,30 @@ describe("weapon inventory and combat", () => {
       expect(stats.areaMultiplier).toBe(8);
       expect(stats.radiusMultiplier).toBeCloseTo(Math.pow(2, 1.5));
       expect(stats.sizePx).toBeCloseTo(definition.size.basePx * Math.pow(2, 1.5));
+      if (definition.id === "w_fireball") {
+        expect(stats.projectileRadiusPx).toBeCloseTo(definition.projectileRadiusPx! * Math.pow(2, 1.5));
+      }
       expect(inventory.getUpgradePool()).not.toContain(definition.id);
     }
   });
 
-  it("runs the six configured attack shapes and settles damage with stats", () => {
+  it("runs direct-hit weapons and emits an aimed fireball cast", () => {
     const inventory = new WeaponInventory();
     acquireAllWeapons(inventory);
-    const orbAngle = DEFAULT_WEAPON_KINEMATICS.orbAngularSpeedRadPerSec * 0.1;
-    const orbTarget: CombatTarget = {
-      id: "orb-target",
-      position: {
-        x: 100 + Math.cos(orbAngle) * 65,
-        y: 100 + Math.sin(orbAngle) * 65,
-      },
-      radiusPx: 6,
-    };
     const targets: CombatTarget[] = [
       { id: "near", position: { x: 120, y: 100 }, radiusPx: 4 },
       { id: "side", position: { x: 100, y: 120 }, radiusPx: 4 },
-      orbTarget,
       { id: "far", position: { x: 320, y: 330 }, radiusPx: 4 },
     ];
     const combat = new WeaponCombatSystem(inventory, new SeededRng(31));
+    const casts: { weaponId: string; attackKind: string; targetPosition: { x: number; y: number }; durationSeconds: number }[] = [];
 
-    const hits = combat.advance(0.1, baseStats, createFrame(targets));
+    const hits = combat.advance(0.1, baseStats, {
+      ...createFrame(targets),
+      onCast: (cast) => casts.push(cast),
+    });
     expect(new Set(hits.map(({ attackKind }) => attackKind))).toEqual(
-      new Set(["missile", "orb", "pulse", "meteor", "sword", "beam"]),
+      new Set(["missile", "pulse", "meteor", "sword", "beam"]),
     );
     expect(hits.some(({ weaponId, targetId }) => weaponId === "w_missile" && targetId === "near")).toBe(
       true,
@@ -115,6 +112,11 @@ describe("weapon inventory and combat", () => {
       false,
     );
     expect(hits.every(({ damage }) => damage > 0)).toBe(true);
+    expect(casts).toContainEqual(expect.objectContaining({
+      weaponId: "w_fireball",
+      attackKind: "fireball",
+      targetPosition: { x: 100 + fireballDefinition.maxRangePx!, y: 100 },
+    }));
   });
 
   it("uses attack-speed cadence, projectile travel speed, and critical damage", () => {
@@ -166,6 +168,37 @@ describe("weapon inventory and combat", () => {
     expect(beamHits.every(({ damage }) => damage === 16 * 2)).toBe(true);
   });
 
+  it("emits visible cast snapshots for empty pulse, meteor, sword, and beam attacks", () => {
+    const weaponIds = ["w_pulse", "w_meteor", "w_sword", "w_beam"] as const;
+    for (const weaponId of weaponIds) {
+      const inventory = new WeaponInventory();
+      inventory.applyUpgrade(weaponId);
+      const combat = new WeaponCombatSystem(inventory, new SeededRng(71));
+      const casts: { weaponId: string; attackKind: string; targetPosition: { x: number; y: number }; durationSeconds: number }[] = [];
+      const context = {
+        ...createFrame([]),
+        onCast: (cast: (typeof casts)[number]) => casts.push(cast),
+      };
+      expect(combat.advance(0.1, baseStats, context)).toHaveLength(0);
+      expect(casts).toHaveLength(1);
+      expect(casts[0]?.weaponId).toBe(weaponId);
+      expect(casts[0]?.durationSeconds).toBeGreaterThan(0);
+    }
+  });
+
+  it("uses visible-size camera bounds for meteor targets and reports weapon upgrades", () => {
+    const inventory = new WeaponInventory();
+    inventory.applyUpgrade("w_pulse");
+    inventory.applyUpgrade("w_pulse");
+    const combat = new WeaponCombatSystem(inventory, new SeededRng(72));
+    let castSize = 0;
+    combat.advance(0.1, baseStats, {
+      ...createFrame([]),
+      onCast: (cast) => { castSize = cast.sizePx; },
+    });
+    expect(castSize).toBe(inventory.getWeaponStats("w_pulse").sizePx);
+  });
+
   it("produces deterministic meteor targeting for the same seed regardless of input order", () => {
     const targets = [
       { id: "alpha", position: { x: 120, y: 100 }, radiusPx: 4 },
@@ -182,19 +215,101 @@ describe("weapon inventory and combat", () => {
     expect(first).toEqual(second);
   });
 
-  it("limits repeated orb hits on one target using the exposed motion setting", () => {
+  it("emits a critical, straight-line fireball projectile with configured cadence and range", () => {
     const inventory = new WeaponInventory();
-    inventory.applyUpgrade("w_orbs");
+    inventory.applyUpgrade("w_fireball");
     const combat = new WeaponCombatSystem(inventory, new SeededRng(3));
-    const context = createFrame([
-      { id: "large-target", position: { x: 100, y: 100 }, radiusPx: 100 },
-    ]);
+    let cast: { weaponId: string; attackKind: string; targetPosition: { x: number; y: number }; damage?: number; critical?: boolean; durationSeconds: number } | undefined;
+    const context = {
+      ...createFrame([{ id: "target", position: { x: 148, y: 100 }, radiusPx: 2 }]),
+      onCast: (value: typeof cast & {}) => { cast = value; },
+    };
+    const criticalStats = { ...baseStats, finalDamageMultiplier: 1.5, critRatePct: 100, critDamagePct: 200 };
 
-    expect(combat.advance(0.1, baseStats, context).filter(({ attackKind }) => attackKind === "orb"))
-      .toHaveLength(1);
-    expect(combat.advance(0.49, baseStats, context).filter(({ attackKind }) => attackKind === "orb"))
-      .toHaveLength(0);
-    expect(combat.advance(0.02, baseStats, context).filter(({ attackKind }) => attackKind === "orb"))
-      .toHaveLength(1);
+    expect(combat.advance(0.1, criticalStats, context).filter(({ attackKind }) =>
+      attackKind === "fireball",
+    )).toHaveLength(0);
+    expect(cast).toMatchObject({
+      weaponId: "w_fireball",
+      attackKind: "fireball",
+      targetPosition: { x: 100 + fireballDefinition.maxRangePx!, y: 100 },
+      damage: fireballDefinition.baseDamage * 1.5 * 2,
+      critical: true,
+    });
+    expect(cast?.durationSeconds).toBeCloseTo(
+      fireballDefinition.maxRangePx! / fireballDefinition.projectileSpeedPxPerSec!,
+    );
+    expect(combat.advance(1.29, criticalStats, context)
+      .filter(({ attackKind }) => attackKind === "fireball")).toHaveLength(0);
+    expect(combat.advance(0.01, criticalStats, context)
+      .filter(({ attackKind }) => attackKind === "fireball")).toHaveLength(0);
+  });
+
+  it("aims the sword at the nearest in-range target despite movement facing away", () => {
+    const inventory = new WeaponInventory();
+    inventory.applyUpgrade("w_sword");
+    const combat = new WeaponCombatSystem(inventory, new SeededRng(41));
+    let targetPosition = { x: 0, y: 0 };
+    combat.advance(0.1, baseStats, {
+      ...createFrame([{ id: "near", position: { x: 125, y: 100 }, radiusPx: 4 }]),
+      movementDirection: { x: -1, y: 0 },
+      onCast: (cast) => { targetPosition = cast.targetPosition; },
+    });
+
+    expect(targetPosition.x).toBeGreaterThan(100);
+    expect(targetPosition.y).toBe(100);
+  });
+
+  it("uses the configured 120-degree sword sector, collision-radius tolerance, and overlap hit", () => {
+    const runSword = (targets: readonly CombatTarget[]) => {
+      const inventory = new WeaponInventory();
+      inventory.applyUpgrade("w_sword");
+      const combat = new WeaponCombatSystem(inventory, new SeededRng(42));
+      return combat.advance(0.1, baseStats, {
+        ...createFrame(targets),
+        movementDirection: { x: 1, y: 0 },
+      })
+        .filter(({ weaponId }) => weaponId === "w_sword")
+        .map(({ targetId }) => targetId);
+    };
+
+    expect(runSword([
+      { id: "overlap-behind", position: { x: 95, y: 100 }, radiusPx: 10 },
+    ])).toEqual(["overlap-behind"]);
+
+    const edgeAngle = 70 * Math.PI / 180;
+    const outsideAngle = 73 * Math.PI / 180;
+    const withinArc = {
+      id: "within-120-degree-sector",
+      position: { x: 100 + Math.cos(55 * Math.PI / 180) * 80, y: 100 + Math.sin(55 * Math.PI / 180) * 80 },
+      radiusPx: 5,
+    };
+    const edgeTolerance = {
+      id: "blade-edge-collision-tolerance",
+      position: { x: 100 + Math.cos(edgeAngle) * 100, y: 100 + Math.sin(edgeAngle) * 100 },
+      radiusPx: 18,
+    };
+    const outsideArc = {
+      id: "outside-sector",
+      position: { x: 100 + Math.cos(outsideAngle) * 100, y: 100 + Math.sin(outsideAngle) * 100 },
+      radiusPx: 18,
+    };
+
+    expect(runSword([
+      { id: "east-anchor", position: { x: 150, y: 100 }, radiusPx: 5 },
+      withinArc,
+      edgeTolerance,
+      outsideArc,
+    ])).toEqual(expect.arrayContaining([
+      "east-anchor",
+      "within-120-degree-sector",
+      "blade-edge-collision-tolerance",
+    ]));
+    expect(runSword([
+      { id: "east-anchor", position: { x: 150, y: 100 }, radiusPx: 5 },
+      withinArc,
+      edgeTolerance,
+      outsideArc,
+    ])).toHaveLength(3);
   });
 });

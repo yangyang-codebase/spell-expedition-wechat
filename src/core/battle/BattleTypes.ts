@@ -3,9 +3,14 @@ import type { PlayerStatsSnapshot } from "../stats";
 import type { UpgradeCard } from "../progression";
 import type { Vector2, WeaponAttackKind, WeaponId } from "../weapons";
 
-export type BattleOutcome = "running" | "victory" | "defeat" | "timeout";
+export type BattleOutcome = "running" | "victory" | "defeat";
 export type BattleDamageSource = "weapon" | "reflection" | "plant";
-export type BattlePlayerDamageSource = "collision" | "projectile" | "boss_red_area";
+export type BattleDamageTextSource = BattleDamageSource | "self_destruct";
+export type BattlePlayerDamageSource =
+  | "collision"
+  | "projectile"
+  | "boss_red_area"
+  | "self_destruct";
 
 export interface BattleResult {
   readonly outcome: Exclude<BattleOutcome, "running">;
@@ -49,11 +54,45 @@ export interface BattleEnemySnapshot {
   readonly radiusPx: number;
   readonly currentHp: number;
   readonly maxHp: number;
+  readonly healthMultiplier: number;
+  readonly selfDestruct?: {
+    readonly state: "primed";
+    readonly secondsRemaining: number;
+    readonly durationSeconds: number;
+    readonly blastRadiusPx: number;
+  };
   readonly bossWarning?: {
     readonly position: Vector2;
     readonly radiusPx: number;
     readonly secondsRemaining: number;
   };
+}
+
+export interface BattleArenaObstacleSnapshot {
+  readonly x: number;
+  readonly y: number;
+  readonly radiusPx: number;
+}
+
+export interface BattleArenaSnapshot {
+  readonly widthPx: number;
+  readonly heightPx: number;
+  readonly obstacles: readonly BattleArenaObstacleSnapshot[];
+}
+
+export interface BattleSpawnRiftSnapshot {
+  readonly id: string;
+  readonly position: Vector2;
+  readonly radiusPx: number;
+  readonly type: "normal" | "elite" | "boss";
+  readonly secondsRemaining: number;
+  readonly durationSeconds: number;
+}
+
+export interface BattleSpawnPointSnapshot {
+  readonly id: string;
+  readonly position: Vector2;
+  readonly active: boolean;
 }
 
 export interface BattleWeaponSnapshot {
@@ -62,7 +101,6 @@ export interface BattleWeaponSnapshot {
   readonly position: Vector2;
   readonly sizePx: number;
   readonly damageMultiplier: number;
-  readonly orbitingPositions?: readonly Vector2[];
 }
 
 export interface BattlePlantSnapshot {
@@ -74,13 +112,15 @@ export interface BattlePlantSnapshot {
 
 export interface BattleAttackSnapshot {
   readonly id: string;
-  readonly kind: "weapon" | "enemy_projectile";
+  readonly kind: "weapon" | "enemy_projectile" | "self_destruct";
   readonly position: Vector2;
   readonly origin: Vector2;
   readonly targetPosition: Vector2;
   readonly targetId: string;
   readonly sizePx: number;
+  readonly projectileRadiusPx?: number;
   readonly secondsRemaining: number;
+  readonly lifetimeSeconds?: number;
   readonly phase: "pending" | "impact";
   readonly weaponId?: WeaponId;
   readonly attackKind?: WeaponAttackKind;
@@ -90,6 +130,8 @@ export interface BattleExperienceOrbSnapshot {
   readonly id: string;
   readonly position: Vector2;
   readonly value: number;
+  readonly visualRadiusPx: number;
+  readonly visualAlphaPct: number;
 }
 
 export interface BattleEliteDropSnapshot {
@@ -102,7 +144,7 @@ export interface BattleDamageTextSnapshot {
   readonly id: string;
   readonly position: Vector2;
   readonly damage: number;
-  readonly source: BattleDamageSource;
+  readonly source: BattleDamageTextSource;
   readonly critical: boolean;
   readonly secondsRemaining: number;
 }
@@ -141,7 +183,12 @@ export type BattleModal =
 export interface BattleSnapshot {
   readonly outcome: BattleOutcome;
   readonly elapsedSeconds: number;
+  /** Present in engine snapshots. Optional for older hand-authored test snapshots. */
+  readonly killCount?: number;
   readonly waveId: string;
+  readonly arena: BattleArenaSnapshot;
+  readonly spawnRifts: readonly BattleSpawnRiftSnapshot[];
+  readonly spawnPoints: readonly BattleSpawnPointSnapshot[];
   readonly player: BattlePlayerSnapshot;
   readonly enemies: readonly BattleEnemySnapshot[];
   readonly weapons: readonly BattleWeaponSnapshot[];

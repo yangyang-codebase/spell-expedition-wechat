@@ -15,6 +15,7 @@ export interface PlayerStatsInput {
   readonly talentLevels?: Readonly<Record<string, number>>;
   readonly buffs?: readonly BuffStack[];
   readonly activeSkillIds?: readonly string[];
+  readonly temporaryLuckBonus?: number;
 }
 
 export interface PlayerStatLayers {
@@ -36,6 +37,7 @@ export interface PlayerStatLayers {
   readonly buffs: {
     readonly maxHpBonusPct: number;
     readonly attackSpeedBonusPct: number;
+    readonly attackPowerBonusPct: number;
     readonly damageBonusPct: number;
     readonly critRateBonusPct: number;
     readonly critDamageBonusPct: number;
@@ -62,9 +64,13 @@ export interface PlayerStatsSnapshot {
   readonly layers: PlayerStatLayers;
   readonly maxHp: number;
   readonly moveSpeedPxPerSec: number;
+  readonly permanentCritRatePct: number;
+  readonly permanentMoveSpeedPct: number;
+  readonly permanentLuck: number;
   readonly attackSpeedBonusPct: number;
   readonly attackSpeedOverflowPct: number;
   readonly attackSpeedMultiplier: number;
+  readonly attackPowerMultiplier: number;
   readonly damageBonusPct: number;
   readonly finalDamageMultiplier: number;
   readonly critRatePct: number;
@@ -89,6 +95,10 @@ function getTalentBonus(talentId: string, level: number): number {
 function validateInput(input: PlayerStatsInput): void {
   if (!Number.isSafeInteger(input.playerLevel) || input.playerLevel < 1) {
     throw new RangeError("playerLevel must be a positive integer");
+  }
+  if (input.temporaryLuckBonus !== undefined &&
+    (!Number.isFinite(input.temporaryLuckBonus) || input.temporaryLuckBonus < 0)) {
+    throw new RangeError("temporaryLuckBonus must be a non-negative finite number");
   }
 
   for (const [talentId, level] of Object.entries(input.talentLevels ?? {})) {
@@ -140,6 +150,7 @@ export function calculatePlayerStats(input: PlayerStatsInput): PlayerStatsSnapsh
   const buffLayer = {
     maxHpBonusPct: 0,
     attackSpeedBonusPct: 0,
+    attackPowerBonusPct: 0,
     damageBonusPct: 0,
     critRateBonusPct: 0,
     critDamageBonusPct: 0,
@@ -162,6 +173,9 @@ export function calculatePlayerStats(input: PlayerStatsInput): PlayerStatsSnapsh
         break;
       case "b_aspd":
         buffLayer.attackSpeedBonusPct += value;
+        break;
+      case "b_atk":
+        buffLayer.attackPowerBonusPct += value;
         break;
       case "b_dmg":
         buffLayer.damageBonusPct += value;
@@ -288,6 +302,13 @@ export function calculatePlayerStats(input: PlayerStatsInput): PlayerStatsSnapsh
     skillsConfig.cooldown.minimumSec,
     skillsConfig.cooldown.baseSec * (1 - percentToRatio(cooldownReductionPct)),
   );
+  const permanentCritRatePct = baseLayer.critRatePct + buffLayer.critRateBonusPct;
+  const permanentMoveSpeedPct = game.playerBaseStats.moveSpeedBasePct +
+    talentLayer.moveSpeedBonusPct + buffLayer.moveSpeedBonusPct;
+  const permanentLuck = Math.min(
+    buffsConfig.limits.maxLuck,
+    baseLayer.luck + talentLayer.luckBonus + buffLayer.luckBonus,
+  );
 
   return {
     layers,
@@ -296,12 +317,18 @@ export function calculatePlayerStats(input: PlayerStatsInput): PlayerStatsSnapsh
       baseLayer.moveSpeedPxPerSec * (1 + percentToRatio(moveSpeedBonusPct)),
       baseStats.maxMoveSpeedPxPerSec,
     ),
+    permanentCritRatePct,
+    permanentMoveSpeedPct,
+    permanentLuck,
     attackSpeedBonusPct,
     attackSpeedOverflowPct,
     attackSpeedMultiplier: 1 + percentToRatio(attackSpeedBonusPct),
+    attackPowerMultiplier: 1 + percentToRatio(buffLayer.attackPowerBonusPct),
     damageBonusPct,
     finalDamageMultiplier:
-      (1 + percentToRatio(damageBonusPct)) * (1 + percentToRatio(attackSpeedOverflowPct)),
+      (1 + percentToRatio(damageBonusPct)) *
+      (1 + percentToRatio(buffLayer.attackPowerBonusPct)) *
+      (1 + percentToRatio(attackSpeedOverflowPct)),
     critRatePct,
     critDamagePct:
       baseLayer.critDamagePct +
@@ -314,7 +341,10 @@ export function calculatePlayerStats(input: PlayerStatsInput): PlayerStatsSnapsh
         percentToRatio(
           talentLayer.pickupRadiusBonusPct + buffLayer.pickupRadiusBonusPct,
         )),
-    luck: baseLayer.luck + talentLayer.luckBonus + buffLayer.luckBonus,
+    luck: Math.min(
+      buffsConfig.limits.maxLuck,
+      permanentLuck + (input.temporaryLuckBonus ?? 0),
+    ),
     cooldownReductionPct,
     activeSkillCooldownSec,
     incomingDamageMultiplier: 1 - percentToRatio(skillLayer.damageReductionPct),
