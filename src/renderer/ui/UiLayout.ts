@@ -144,7 +144,7 @@ function layoutModal(modal: BattleModal, safeTop: number, height: number): UiMod
       buttonHeight = 48;
       break;
     case "settlement":
-      actions = [{ type: "restart" }];
+      actions = [{ type: "restart" }, { type: "return_menu" }];
       buttonHeight = 48;
       contentHeight = 232;
       break;

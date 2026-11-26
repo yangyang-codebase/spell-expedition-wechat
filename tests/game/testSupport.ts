@@ -5,6 +5,7 @@ import type {
   ScreenInfo,
   UiPointerEvent,
 } from "../../src/platform/IPlatformAdapter";
+import type { AudioContextPort } from "../../src/platform/audio";
 
 export interface RenderCounters {
   readonly fillRectCalls: number;
@@ -71,6 +72,7 @@ export class FakePlatformAdapter implements IPlatformAdapter {
   readonly showListeners = new Set<() => void>();
   readonly context: CanvasRenderingContext2D;
   readonly offscreenCanvases: CanvasSurface[] = [];
+  readonly localValues = new Map<string, unknown>();
   screen: ScreenInfo = {
     width: 375,
     height: 667,
@@ -122,11 +124,17 @@ export class FakePlatformAdapter implements IPlatformAdapter {
     return () => { this.debugListeners.delete(listener); };
   }
 
-  getLocalValue<Value>(_key: string): Value | null {
-    return null;
+  getLocalValue<Value>(key: string): Value | null {
+    return (this.localValues.get(key) as Value | undefined) ?? null;
   }
 
-  setLocalValue<Value>(_key: string, _value: Value): void {}
+  setLocalValue<Value>(key: string, value: Value): void {
+    this.localValues.set(key, value);
+  }
+
+  createAudioContext(): AudioContextPort | null {
+    return null;
+  }
 
   vibrateShort(_type?: "heavy" | "medium" | "light"): void {}
 

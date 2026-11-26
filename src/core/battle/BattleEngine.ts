@@ -219,6 +219,7 @@ export class BattleEngine {
   private readonly autoPlay: boolean;
   private readonly autoMovement: boolean;
   private readonly skillLoadout: readonly [string, string];
+  private readonly talentLevels: Readonly<Record<string, number>>;
   private playerX = waves.simulation.arenaWidthPx / 2;
   private playerY = waves.simulation.arenaHeightPx / 2;
   private headingX = 1;
@@ -260,9 +261,10 @@ export class BattleEngine {
     this.autoPlay = options.autoPlay ?? false;
     this.autoMovement = options.autoMovement ?? this.autoPlay;
     this.skillLoadout = options.skillLoadout ?? ["s_demon", "s_life"];
+    this.talentLevels = options.talentLevels ?? {};
     this.experience = new ExperienceProgression(1);
     this.playerStats = new PlayerStatsState(
-      { playerLevel: 1 },
+      { playerLevel: 1, talentLevels: this.talentLevels },
       options.initialCurrentHp,
     );
     this.skillController = new SkillController(this.playerStats);
@@ -2278,6 +2280,7 @@ export class BattleEngine {
     const buffs: BuffStack[] = [...this.upgradeDraft.collectedBuffs];
     const input: PlayerStatsInput = {
       playerLevel: this.experience.currentLevel,
+      talentLevels: this.talentLevels,
       buffs,
       activeSkillIds: [...this.playerStats.activeSkillIds],
       temporaryLuckBonus: this.temporaryLuckBonus,

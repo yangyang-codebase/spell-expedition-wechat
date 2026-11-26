@@ -1,3 +1,5 @@
+import type { AudioContextPort } from "./audio/AudioContextPort";
+
 export interface SafeAreaRect {
   readonly x: number;
   readonly y: number;
@@ -43,6 +45,7 @@ export interface IPlatformAdapter {
   getCanvas(): CanvasSurface;
   getContext(): CanvasRenderingContext2D;
   createOffscreenCanvas(width: number, height: number): CanvasSurface;
+  createAudioContext(): AudioContextPort | null;
   getScreenInfo(): ScreenInfo;
 
   onHide(listener: LifecycleListener): () => void;

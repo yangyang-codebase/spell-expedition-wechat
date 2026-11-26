@@ -112,4 +112,15 @@ describe("UI renderer", () => {
     expect(invalidRectangles).toEqual([]);
     expect(main.shadowBlurWrites).toBe(0);
   });
+
+  it("shows both restart and return-to-menu actions in the settlement panel", () => {
+    const labels: string[] = [];
+    const main = createMockContext((method, args) => {
+      if (method === "fillText") labels.push(String(args[0]));
+    });
+    const renderer = new UiRenderer(main.context, createViewport());
+    renderer.render(createSnapshot({ outcome: "defeat", result: createResult("defeat") }), new UiInputController());
+    expect(labels).toContain("再来一局");
+    expect(labels).toContain("返回主菜单");
+  });
 });

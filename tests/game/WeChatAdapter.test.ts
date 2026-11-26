@@ -20,6 +20,7 @@ describe("WeChatAdapter touch input", () => {
       onTouchEnd: (listener) => { touchHandlers.end = listener; },
       onTouchCancel: (listener) => { touchHandlers.cancel = listener; },
     });
+    expect(adapter.createAudioContext()).toBeNull();
     const events: UiPointerEvent[] = [];
     const unsubscribe = adapter.onPointerEvent((event) => events.push(event));
     const dispatch = (type: "start" | "move" | "end" | "cancel", event: TouchEventData): void => {

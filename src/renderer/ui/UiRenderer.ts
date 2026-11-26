@@ -457,7 +457,7 @@ export class UiRenderer {
       this.drawDamageRow(weapon.name, share, WEAPON_COLORS[weapon.id] ?? "#bcd2f1", rect, rect.y + 88 + row * 22);
       row += 1;
     }
-    this.drawActionLabels(["再来一局"], { ...rect, y: rect.y + 232 });
+    this.drawActionLabels(["再来一局", "返回主菜单"], { ...rect, y: rect.y + 232 });
   }
 
   private drawDamageRow(

@@ -9,6 +9,7 @@ import type {
   UiPointerEvent,
   UiPointerListener,
 } from "./IPlatformAdapter";
+import type { AudioContextPort } from "./audio";
 import { clampDevicePixelRatio } from "./geometry";
 
 const BASE_LOGICAL_WIDTH = 375;
@@ -31,7 +32,6 @@ export class WebAdapter implements IPlatformAdapter {
   private readonly pointerListeners = new Set<UiPointerListener>();
   private readonly debugInputListeners = new Set<DebugInputListener>();
   private readonly pressedMovementKeys = new Set<string>();
-  private readonly storagePrefix = "black-rogue:";
   private screenInfo!: ScreenInfo;
   private mousePointerActive = false;
 
@@ -82,6 +82,15 @@ export class WebAdapter implements IPlatformAdapter {
     return canvas;
   }
 
+  createAudioContext(): AudioContextPort | null {
+    if (typeof AudioContext === "undefined") return null;
+    try {
+      return new AudioContext();
+    } catch {
+      return null;
+    }
+  }
+
   getScreenInfo(): ScreenInfo {
     return this.screenInfo;
   }
@@ -108,7 +117,7 @@ export class WebAdapter implements IPlatformAdapter {
 
   getLocalValue<Value>(key: string): Value | null {
     try {
-      const storedValue = window.localStorage.getItem(`${this.storagePrefix}${key}`);
+      const storedValue = window.localStorage.getItem(key);
       return storedValue === null ? null : (JSON.parse(storedValue) as Value);
     } catch {
       return null;
@@ -116,7 +125,7 @@ export class WebAdapter implements IPlatformAdapter {
   }
 
   setLocalValue<Value>(key: string, value: Value): void {
-    window.localStorage.setItem(`${this.storagePrefix}${key}`, JSON.stringify(value));
+    window.localStorage.setItem(key, JSON.stringify(value));
   }
 
   vibrateShort(_type: "heavy" | "medium" | "light" = "light"): void {

@@ -4,6 +4,20 @@ import { BattleEngine } from "../../../src/core/battle";
 import type { BattleModal } from "../../../src/core/battle";
 
 describe("headless battle engine", () => {
+  it("keeps configured meta talents through level and Buff stat refreshes", () => {
+    const engine = new BattleEngine({ seed: 10, talentLevels: { t_hp: 2, t_atk: 3 } });
+    expect(engine.getSnapshot().player.stats.layers.talents.maxHpBonusPct).toBe(30);
+    expect(engine.getSnapshot().player.stats.layers.talents.damageBonusPct).toBe(30);
+
+    engine.grantExperience(engine.getSnapshot().player.experienceToNextLevel);
+    const modal = engine.getSnapshot().pendingModal;
+    expect(modal?.type).toBe("upgrade_choice");
+    if (modal?.type === "upgrade_choice") chooseFirstCard(engine, modal);
+
+    expect(engine.getSnapshot().player.stats.layers.talents.maxHpBonusPct).toBe(30);
+    expect(engine.getSnapshot().player.stats.layers.talents.damageBonusPct).toBe(30);
+  });
+
   it("keeps active skill multipliers through level and Buff refreshes", () => {
     const engine = new BattleEngine({ seed: 11 });
     engine.grantExperience(113);

@@ -8,6 +8,7 @@ import type {
   UiPointerEvent,
   UiPointerListener,
 } from "./IPlatformAdapter";
+import type { AudioContextPort } from "./audio";
 import { clampDevicePixelRatio } from "./geometry";
 
 interface WeChatWindowInfo {
@@ -56,6 +57,7 @@ interface WeChatApi {
   getStorageSync?<Value>(key: string): Value;
   setStorageSync?<Value>(key: string, value: Value): void;
   vibrateShort?(options?: { type?: "heavy" | "medium" | "light" }): void;
+  createWebAudioContext?(): AudioContextPort;
 }
 
 export class WeChatAdapter implements IPlatformAdapter {
@@ -106,6 +108,14 @@ export class WeChatAdapter implements IPlatformAdapter {
     canvas.width = width;
     canvas.height = height;
     return canvas;
+  }
+
+  createAudioContext(): AudioContextPort | null {
+    try {
+      return this.api.createWebAudioContext?.() ?? null;
+    } catch {
+      return null;
+    }
   }
 
   getScreenInfo(): ScreenInfo {

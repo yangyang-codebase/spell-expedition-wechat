@@ -59,4 +59,34 @@ describe("UI layout", () => {
     expect(layout.modal?.rect.x).toBeGreaterThanOrEqual(0);
     expect(layout.modal?.buttons).toHaveLength(3);
   });
+
+  it("keeps both settlement buttons within the portrait viewport", () => {
+    const layout = calculateUiLayout(createViewport(), createSnapshot({
+      pendingModal: {
+        type: "settlement",
+        result: {
+          outcome: "defeat",
+          survivalSeconds: 90,
+          finalLevel: 8,
+          killCount: 12,
+          metaGoldEarned: 20,
+          completedTaskCount: 0,
+          timedOutTaskCount: 0,
+          completedTaskIds: [],
+          timedOutTaskIds: [],
+          damageBySource: { weapon: 0, reflection: 0, plant: 0 },
+          damageSharePct: { weapon: 0, reflection: 0, plant: 0 },
+          damageTakenBySource: { collision: 0, projectile: 0, boss_red_area: 0, self_destruct: 0 },
+          damageByWeapon: {},
+          weaponDamageSharePct: {},
+          peakVisibleEntityCount: 0,
+          bossRedAreaAttackCount: 0,
+          bossRedAreaHitCount: 0,
+          bossRedAreaMitigatedHitCount: 0,
+        },
+      },
+    }));
+    expect(layout.modal?.buttons.map(({ action }) => action.type)).toEqual(["restart", "return_menu"]);
+    expect(layout.modal?.buttons.every(({ rect }) => rect.y + rect.height <= layout.height)).toBe(true);
+  });
 });

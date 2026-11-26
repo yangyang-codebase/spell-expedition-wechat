@@ -208,6 +208,7 @@ export interface BattleEngineOptions {
   readonly autoMovement?: boolean;
   readonly skillLoadout?: readonly [string, string];
   readonly initialCurrentHp?: number;
+  readonly talentLevels?: Readonly<Record<string, number>>;
 }
 
 export interface BattlePoolStatistics {
