@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { WeChatAdapter } from "../../src/platform/WeChatAdapter";
 import type { UiPointerEvent } from "../../src/platform/IPlatformAdapter";
+import type { AudioContextPort } from "../../src/platform/audio";
 import { createCanvasSurface, createRenderContext } from "./testSupport";
 
 describe("WeChatAdapter touch input", () => {
@@ -47,5 +48,20 @@ describe("WeChatAdapter touch input", () => {
     unsubscribe();
     dispatch("start", { changedTouches: [{ identifier: 7, clientX: 40, clientY: 90 }] });
     expect(events).toHaveLength(5);
+  });
+});
+
+describe("WeChatAdapter audio capability", () => {
+  it("uses createWebAudioContext when available and silently returns null otherwise", () => {
+    const context = {} as AudioContextPort;
+    const withAudio = new WeChatAdapter({
+      createCanvas: () => createCanvasSurface(createRenderContext().context),
+      createWebAudioContext: () => context,
+    });
+    const withoutAudio = new WeChatAdapter({
+      createCanvas: () => createCanvasSurface(createRenderContext().context),
+    });
+    expect(withAudio.createAudioContext()).toBe(context);
+    expect(withoutAudio.createAudioContext()).toBeNull();
   });
 });

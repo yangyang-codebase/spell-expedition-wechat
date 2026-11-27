@@ -190,17 +190,13 @@ export class SkillController {
     }
 
     const holyStatus = this.skillStatuses.get("s_holy");
-    const holyDefinition = skillsConfig.skills.find((skill) => skill.id === "s_holy");
-    if (holyStatus?.phase !== "active" || !holyDefinition?.lifestealPctPerPlayerLevel) {
-      return { healingApplied: 0, reflectionLayerAdded: false };
-    }
-
-    const reflectionLayerAdded = this.tryAddReflectionLayer(holyStatus);
-    const lifestealPct =
-      holyDefinition.lifestealPctPerPlayerLevel * this.statsState.playerLevel;
-    const healingApplied = this.statsState.heal(
-      damageDealt * (lifestealPct / PERCENT_DENOMINATOR),
-    );
+    const reflectionLayerAdded = holyStatus?.phase === "active"
+      ? this.tryAddReflectionLayer(holyStatus)
+      : false;
+    const lifestealPct = this.statsState.stats.layers.skills.lifestealPct;
+    const healingApplied = lifestealPct > 0
+      ? this.statsState.heal(damageDealt * (lifestealPct / PERCENT_DENOMINATOR))
+      : 0;
     return { healingApplied, reflectionLayerAdded };
   }
 

@@ -13,7 +13,7 @@ import {
   type WorldSpriteId,
 } from "./SpriteCache";
 
-const LOGICAL_WIDTH_PX = waves.simulation.viewportWidthPx;
+const LOGICAL_HEIGHT_PX = waves.simulation.viewportHeightPx;
 const ENEMY_HIT_FLASH_SECONDS = 0.16;
 const CAMERA_SHAKE_DECAY_PER_SECOND = 8;
 const CAMERA_SHAKE_FREQUENCY = 93;
@@ -119,7 +119,8 @@ export function screenEdgePoint(
 export class WorldRenderer {
   readonly sprites: SpriteCache;
   private dpr = 1;
-  private logicalHeightPx = 0;
+  private logicalWidthPx = waves.simulation.viewportWidthPx;
+  private logicalHeightPx = LOGICAL_HEIGHT_PX;
   private pixelScale = 1;
   private topInsetPx = TASK_DIRECTION_ARROW_PADDING_PX;
 
@@ -149,8 +150,9 @@ export class WorldRenderer {
   resize(width: number, height: number, dpr: number, topInsetPx = this.topInsetPx): void {
     validateViewport(width, height);
     this.dpr = clampDevicePixelRatio(dpr);
-    const viewportScale = width / LOGICAL_WIDTH_PX;
-    this.logicalHeightPx = height / viewportScale;
+    const viewportScale = height / LOGICAL_HEIGHT_PX;
+    this.logicalWidthPx = width / viewportScale;
+    this.logicalHeightPx = LOGICAL_HEIGHT_PX;
     this.pixelScale = this.dpr * viewportScale;
     this.topInsetPx = Number.isFinite(topInsetPx) ? topInsetPx : TASK_DIRECTION_ARROW_PADDING_PX;
   }
@@ -183,7 +185,7 @@ export class WorldRenderer {
     context.fillRect(
       0,
       0,
-      LOGICAL_WIDTH_PX,
+      this.logicalWidthPx,
       this.logicalHeightPx,
     );
     this.drawArenaGround(snapshot, cameraOffset);
@@ -221,7 +223,7 @@ export class WorldRenderer {
     const arena = snapshot.arena;
     const topLeft = this.toScreen(0, 0, snapshot, cameraOffset);
     const bottomRight = this.toScreen(arena.widthPx, arena.heightPx, snapshot, cameraOffset);
-    const width = LOGICAL_WIDTH_PX;
+    const width = this.logicalWidthPx;
     const height = this.logicalHeightPx;
     const left = topLeft.x;
     const top = topLeft.y;
@@ -359,13 +361,13 @@ export class WorldRenderer {
     const arena = snapshot.arena;
     const leftWorld = Math.max(
       0,
-      snapshot.player.position.x - LOGICAL_WIDTH_PX / 2 - cameraOffset.x,
+      snapshot.player.position.x - this.logicalWidthPx / 2 - cameraOffset.x,
     );
     const topWorld = Math.max(
       0,
       snapshot.player.position.y - this.logicalHeightPx / 2 - cameraOffset.y,
     );
-    const rightWorld = Math.min(arena.widthPx, leftWorld + LOGICAL_WIDTH_PX);
+    const rightWorld = Math.min(arena.widthPx, leftWorld + this.logicalWidthPx);
     const bottomWorld = Math.min(arena.heightPx, topWorld + this.logicalHeightPx);
     const firstTileX = Math.floor(leftWorld / tileSize) * tileSize;
     const firstTileY = Math.floor(topWorld / tileSize) * tileSize;
@@ -584,7 +586,7 @@ export class WorldRenderer {
       this.drawSprite("crystal", point.x, point.y, task.radiusPx * 0.9, 0.9);
     }
     if (
-      point.x < 0 || point.x > LOGICAL_WIDTH_PX ||
+      point.x < 0 || point.x > this.logicalWidthPx ||
       point.y < 0 || point.y > this.logicalHeightPx
     ) {
       this.drawTaskDirectionArrow(task.directionFromPlayer);
@@ -595,7 +597,7 @@ export class WorldRenderer {
     const point = screenEdgePoint(
       direction.x,
       direction.y,
-      LOGICAL_WIDTH_PX,
+      this.logicalWidthPx,
       this.logicalHeightPx,
       this.topInsetPx,
     );
@@ -1067,8 +1069,18 @@ export class WorldRenderer {
         const halfArc = definition.slashArcDeg * Math.PI / 360;
         context.save();
         const lifetime = attack.lifetimeSeconds ?? waves.simulation.swordVisualLifetimeSec;
-        const progress = clampRatio(attack.secondsRemaining, lifetime);
-        context.globalAlpha = visual.fillAlphaPct / 100 * progress;
+        const elapsedRatio = 1 - clampRatio(attack.secondsRemaining, lifetime);
+        const sweepProgress = clamp(elapsedRatio / visual.sweepDurationRatio, 0, 1);
+        const fadeRatio = visual.sweepDurationRatio < 1
+          ? clamp((1 - elapsedRatio) / (1 - visual.sweepDurationRatio), 0, 1)
+          : 1;
+        const sweepAngle = angle - halfArc + definition.slashArcDeg *
+          Math.PI / 180 * sweepProgress;
+        const trailingStartAngle = angle - halfArc;
+        const trailingEndAngle = angle - halfArc + definition.slashArcDeg *
+          Math.PI / 180 * sweepProgress;
+
+        context.globalAlpha = visual.fillAlphaPct / 100 * fadeRatio;
         context.fillStyle = visual.fillColor;
         context.beginPath();
         context.moveTo(origin.x, origin.y);
@@ -1076,13 +1088,13 @@ export class WorldRenderer {
           origin.x,
           origin.y,
           size,
-          angle - halfArc,
-          angle + halfArc,
+          trailingStartAngle,
+          trailingEndAngle,
         );
         context.closePath();
         context.fill();
 
-        context.globalAlpha = visual.innerFillAlphaPct / 100 * progress;
+        context.globalAlpha = visual.innerFillAlphaPct / 100 * fadeRatio;
         context.fillStyle = visual.innerFillColor;
         context.beginPath();
         context.moveTo(origin.x, origin.y);
@@ -1090,20 +1102,27 @@ export class WorldRenderer {
           origin.x,
           origin.y,
           size * visual.innerRadiusRatio,
-          angle - halfArc,
-          angle + halfArc,
+          trailingStartAngle,
+          trailingEndAngle,
         );
         context.closePath();
         context.fill();
 
-        context.globalAlpha = visual.outerBladeAlphaPct / 100 * progress;
+        context.globalAlpha = visual.trailAlphaPct / 100 * fadeRatio;
+        context.strokeStyle = visual.trailColor;
+        context.lineWidth = size * visual.trailMaximumWidthRatio;
+        context.beginPath();
+        context.arc(origin.x, origin.y, size, trailingStartAngle, trailingEndAngle);
+        context.stroke();
+
+        context.globalAlpha = visual.outerBladeAlphaPct / 100 * fadeRatio;
         context.strokeStyle = visual.outerBladeColor;
         context.lineWidth = size * visual.outerBladeWidthRatio;
         context.beginPath();
-        context.arc(origin.x, origin.y, size, angle - halfArc, angle + halfArc);
+        context.arc(origin.x, origin.y, size, trailingStartAngle, trailingEndAngle);
         context.stroke();
 
-        context.globalAlpha = visual.innerBladeAlphaPct / 100 * progress;
+        context.globalAlpha = visual.innerBladeAlphaPct / 100 * fadeRatio;
         context.strokeStyle = visual.innerBladeColor;
         context.lineWidth = size * visual.innerBladeWidthRatio;
         context.beginPath();
@@ -1111,10 +1130,65 @@ export class WorldRenderer {
           origin.x,
           origin.y,
           size * visual.innerBladeRadiusRatio,
-          angle - halfArc,
-          angle + halfArc,
+          trailingStartAngle,
+          trailingEndAngle,
         );
         context.stroke();
+
+        context.translate(origin.x, origin.y);
+        context.rotate(sweepAngle);
+        const handleLength = size * visual.handleLengthRatio;
+        const bladeStart = handleLength;
+        const bladeMiddle = bladeStart + (size - bladeStart) * visual.bladeStartRatio;
+        const bladeWidth = size * visual.bladeWidthRatio;
+        const tipWidth = size * visual.bladeTipWidthRatio;
+        context.globalAlpha = fadeRatio;
+
+        context.fillStyle = visual.bladeColor;
+        context.beginPath();
+        context.moveTo(bladeStart, -bladeWidth / 2);
+        context.lineTo(bladeMiddle, -bladeWidth / 2);
+        context.lineTo(size, 0);
+        context.lineTo(bladeMiddle, bladeWidth / 2);
+        context.lineTo(bladeStart, bladeWidth / 2);
+        context.closePath();
+        context.fill();
+
+        context.strokeStyle = visual.bladeEdgeColor;
+        context.lineWidth = size * visual.bladeTipWidthRatio;
+        context.beginPath();
+        context.moveTo(bladeStart, -bladeWidth / 2);
+        context.lineTo(bladeMiddle, -bladeWidth / 2);
+        context.lineTo(size, 0);
+        context.lineTo(bladeMiddle, bladeWidth / 2);
+        context.lineTo(bladeStart, bladeWidth / 2);
+        context.stroke();
+
+        context.strokeStyle = visual.bladeSpineColor;
+        context.lineWidth = size * visual.bladeSpineWidthRatio;
+        context.beginPath();
+        context.moveTo(bladeStart, 0);
+        context.lineTo(size, 0);
+        context.stroke();
+
+        context.fillStyle = visual.handleColor;
+        context.fillRect(
+          size * visual.pommelRadiusRatio,
+          -size * visual.handleWidthRatio / 2,
+          handleLength,
+          size * visual.handleWidthRatio,
+        );
+        context.fillStyle = visual.guardColor;
+        context.fillRect(
+          handleLength - size * visual.guardThicknessRatio / 2,
+          -size * visual.guardWidthRatio / 2,
+          size * visual.guardThicknessRatio,
+          size * visual.guardWidthRatio,
+        );
+        context.fillStyle = visual.pommelColor;
+        context.beginPath();
+        context.arc(0, 0, size * visual.pommelRadiusRatio, 0, Math.PI * 2);
+        context.fill();
         context.restore();
         return;
       }
@@ -1122,7 +1196,7 @@ export class WorldRenderer {
         const distance = Math.hypot(target.x - origin.x, target.y - origin.y);
         const directionX = distance > 0 ? (target.x - origin.x) / distance : snapshot.player.heading.x;
         const directionY = distance > 0 ? (target.y - origin.y) / distance : snapshot.player.heading.y;
-        const beamLength = Math.hypot(LOGICAL_WIDTH_PX, this.logicalHeightPx);
+        const beamLength = Math.hypot(this.logicalWidthPx, this.logicalHeightPx);
         const end = {
           x: origin.x + directionX * beamLength,
           y: origin.y + directionY * beamLength,
@@ -1187,7 +1261,7 @@ export class WorldRenderer {
       worldY,
       snapshot.player.position.x,
       snapshot.player.position.y,
-      LOGICAL_WIDTH_PX,
+      this.logicalWidthPx,
       this.logicalHeightPx,
       cameraOffset,
     );

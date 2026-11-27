@@ -12,8 +12,8 @@ import type {
 import type { AudioContextPort } from "./audio";
 import { clampDevicePixelRatio } from "./geometry";
 
-const BASE_LOGICAL_WIDTH = 375;
-const PORTRAIT_ASPECT_RATIO = 9 / 16;
+const LANDSCAPE_ASPECT_RATIO = 16 / 9;
+const MAX_WEB_CANVAS_WIDTH_PX = 960;
 const SIMULATED_SAFE_AREA_TOP = 16;
 const SIMULATED_MENU_WIDTH = 96;
 const SIMULATED_MENU_HEIGHT = 32;
@@ -21,6 +21,38 @@ const SIMULATED_MENU_TOP = 12;
 const SIMULATED_MENU_RIGHT = 12;
 const FALLBACK_MOUSE_POINTER_ID = 1;
 const FALLBACK_TOUCH_POINTER_OFFSET = 2;
+
+export interface CanvasClientRect {
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+export function calculateWebCanvasSize(
+  availableWidth: number,
+  availableHeight: number,
+): { readonly width: number; readonly height: number } {
+  const width = Math.max(1, Math.min(
+    availableWidth,
+    availableHeight * LANDSCAPE_ASPECT_RATIO,
+    MAX_WEB_CANVAS_WIDTH_PX,
+  ));
+  return { width, height: width / LANDSCAPE_ASPECT_RATIO };
+}
+
+export function clientPointToScreen(
+  clientX: number,
+  clientY: number,
+  rect: CanvasClientRect,
+  screen: Pick<ScreenInfo, "width" | "height">,
+): { readonly x: number; readonly y: number } | undefined {
+  if (rect.width <= 0 || rect.height <= 0) return undefined;
+  return {
+    x: (clientX - rect.left) * screen.width / rect.width,
+    y: (clientY - rect.top) * screen.height / rect.height,
+  };
+}
 
 export class WebAdapter implements IPlatformAdapter {
   readonly platformName = "Web" as const;
@@ -43,7 +75,8 @@ export class WebAdapter implements IPlatformAdapter {
     this.canvasElement.style.top = "50%";
     this.canvasElement.style.transform = "translate(-50%, -50%)";
     this.canvasElement.style.background = "#090711";
-    this.canvasElement.style.border = "1px solid #403a59";
+    this.canvasElement.style.border = "0";
+    this.canvasElement.style.outline = "1px solid #403a59";
     this.canvasElement.style.boxShadow = "0 16px 64px #000000a8";
     this.canvasElement.style.touchAction = "none";
     document.body.style.margin = "0";
@@ -141,9 +174,7 @@ export class WebAdapter implements IPlatformAdapter {
   }
 
   private readonly updateCanvasSize = (): void => {
-    const maxWidthFromHeight = window.innerHeight * PORTRAIT_ASPECT_RATIO;
-    const width = Math.max(1, Math.min(window.innerWidth, maxWidthFromHeight, BASE_LOGICAL_WIDTH));
-    const height = width / PORTRAIT_ASPECT_RATIO;
+    const { width, height } = calculateWebCanvasSize(window.innerWidth, window.innerHeight);
     const dpr = this.getDpr();
     const pixelWidth = Math.round(width * dpr);
     const pixelHeight = Math.round(height * dpr);
@@ -284,12 +315,13 @@ export class WebAdapter implements IPlatformAdapter {
     type: UiPointerEvent["type"],
   ): void {
     const rect = this.canvasElement.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
+    const point = clientPointToScreen(clientX, clientY, rect, this.screenInfo);
+    if (!point) return;
     const event: UiPointerEvent = {
       type,
       pointerId,
-      x: (clientX - rect.left) * this.screenInfo.width / rect.width,
-      y: (clientY - rect.top) * this.screenInfo.height / rect.height,
+      x: point.x,
+      y: point.y,
     };
     for (const listener of this.pointerListeners) listener(event);
   }

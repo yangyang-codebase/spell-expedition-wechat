@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buffs as buffsConfig, tasks } from "../../../src/config";
+import { buffs as buffsConfig, tasks, weapons as weaponsConfig } from "../../../src/config";
 import { SeededRng } from "../../../src/core/engine";
 import { UpgradeDraft } from "../../../src/core/progression";
 import { calculatePlayerStats } from "../../../src/core/stats";
@@ -32,22 +32,43 @@ describe("weapon and Buff upgrade drafts", () => {
     expect(draft.missedWeaponOffers).toBe(0);
   });
 
-  it("forces a weapon after four consecutive offers without one", () => {
+  it("forces a weapon after six consecutive offers without one", () => {
     let matchingDraft: UpgradeDraft | undefined;
     for (let seed = 1; seed <= 400; seed += 1) {
       const { draft } = createDraft(seed);
-      const firstFour = Array.from({ length: 4 }, () => draft.createStandardOffer(4, 0));
-      if (firstFour.every((offer) => !offer.some((card) => card.type === "weapon"))) {
+      const firstSix = Array.from({ length: 6 }, () => draft.createStandardOffer(4, 0));
+      if (firstSix.every((offer) => !offer.some((card) => card.type === "weapon"))) {
         matchingDraft = draft;
         break;
       }
     }
 
     expect(matchingDraft).toBeDefined();
-    expect(matchingDraft?.missedWeaponOffers).toBe(4);
-    const fifthOffer = matchingDraft!.createStandardOffer(4, 0);
-    expect(countCards(fifthOffer, (card) => card.type === "weapon")).toBe(1);
+    expect(matchingDraft?.missedWeaponOffers).toBe(6);
+    const seventhOffer = matchingDraft!.createStandardOffer(4, 0);
+    expect(countCards(seventhOffer, (card) => card.type === "weapon")).toBe(1);
     expect(matchingDraft?.missedWeaponOffers).toBe(0);
+  });
+
+  it("weights owned unmaxed weapons more heavily than unowned weapons", () => {
+    const { inventory, draft } = createDraft(20261130);
+    const ownedWeaponId = weaponsConfig.initialWeaponId;
+    const picker = draft as unknown as {
+      pickWeightedWeapon(weaponIds: readonly string[]): string;
+    };
+    const availableWeapons = inventory.getUpgradePool();
+    let ownedPicks = 0;
+    const sampleCount = 10_000;
+
+    for (let sample = 0; sample < sampleCount; sample += 1) {
+      ownedPicks += Number(picker.pickWeightedWeapon(availableWeapons) === ownedWeaponId);
+    }
+
+    const expectedRate = buffsConfig.cardSelection.ownedWeaponWeightMultiplier /
+      (buffsConfig.cardSelection.ownedWeaponWeightMultiplier + availableWeapons.length - 1);
+    const observedRate = ownedPicks / sampleCount;
+    const tolerance = 6 * Math.sqrt(expectedRate * (1 - expectedRate) / sampleCount);
+    expect(Math.abs(observedRate - expectedRate)).toBeLessThanOrEqual(tolerance);
   });
 
   it("offers only Buffs after all weapons reach level 4", () => {
@@ -183,7 +204,7 @@ describe("weapon and Buff upgrade drafts", () => {
       });
       const expectedDistribution = draft.getRarityDistribution(luck);
       const selection = buffsConfig.cardSelection;
-      const luckRatio = luck / 30;
+      const luckRatio = luck / buffsConfig.limits.maxLuck;
       const noWeaponProbability =
         (selection.buffWeightPct - selection.weaponWeightBonusAtMaxLuckPct * luckRatio) /
         (selection.weaponWeightPct + selection.buffWeightPct);
@@ -205,6 +226,6 @@ describe("weapon and Buff upgrade drafts", () => {
       }
 
     }
-    console.warn("EP09 10,000-offer weapon rate", JSON.stringify(measuredRates));
+    console.warn("Weapon and rarity rate over 10,000 offers", JSON.stringify(measuredRates));
   });
 });

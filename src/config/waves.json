@@ -16,8 +16,8 @@
     "crystalRadiusPx": 22,
     "damageTextLifetimeSec": 0.8,
     "secondsPerMinute": 60,
-    "viewportWidthPx": 375,
-    "viewportHeightPx": 667,
+    "viewportWidthPx": 667,
+    "viewportHeightPx": 375,
     "maxAliveEnemies": 200,
     "playerContactInvulnerabilitySec": 0.45,
     "enemyPackSize": {
@@ -343,12 +343,13 @@
     "selfDestruct": {
       "triggerRadiusPx": 105,
       "fuseSeconds": 2,
-      "blastRadiusPx": 135,
-      "enemyBaseDamage": 260,
+      "blastRadiusPx": 81,
+      "enemyBaseDamage": 120,
       "bossDamagePct": 20,
       "playerMaxHpDamagePct": 25,
       "explosionVisualDurationSec": 0.42,
-      "primedMoveSpeedMultiplier": 0,
+      "primedMoveSpeedMultiplier": 1.2,
+      "playerMinTrueDamagePctOfMaxHp": 22,
       "countdownFontPx": 15,
       "warningFillAlphaPct": 22,
       "warningRingWidthPx": 3,
@@ -563,7 +564,7 @@
       "attackRangePx": 26,
       "radiusPx": 14,
       "experienceDrop": 8,
-      "goldDrop": 1
+      "goldDrop": 0
     },
     {
       "id": "raider",
@@ -575,7 +576,7 @@
       "attackRangePx": 24,
       "radiusPx": 11,
       "experienceDrop": 8,
-      "goldDrop": 1
+      "goldDrop": 0
     },
     {
       "id": "ranger",
@@ -588,7 +589,7 @@
       "projectileSpeedPxPerSec": 210,
       "radiusPx": 12,
       "experienceDrop": 10,
-      "goldDrop": 1
+      "goldDrop": 0
     },
     {
       "id": "charger",
@@ -600,7 +601,7 @@
       "attackRangePx": 32,
       "radiusPx": 20,
       "experienceDrop": 12,
-      "goldDrop": 2
+      "goldDrop": 0
     },
     {
       "id": "elite",
@@ -612,7 +613,7 @@
       "attackRangePx": 34,
       "radiusPx": 24,
       "experienceDrop": 30,
-      "goldDrop": 12,
+      "goldDrop": 5,
       "projectileSpeedPxPerSec": 240
     },
     {
@@ -625,20 +626,20 @@
       "attackRangePx": 24,
       "radiusPx": 16,
       "experienceDrop": 3,
-      "goldDrop": 1,
+      "goldDrop": 0,
       "selfDestruct": true
     }
   ],
   "boss": {
     "id": "final_boss",
-    "health": 5000,
+    "health": 100000,
     "moveSpeedPxPerSec": 28,
     "collisionDamage": 34,
     "attackIntervalSec": 1.4,
     "attackRangePx": 54,
     "radiusPx": 44,
     "experienceDrop": 240,
-    "goldDrop": 100,
+    "goldDrop": 30,
     "spawnDistanceFromPlayerPx": 300,
     "redAreaAttack": {
         "damage": 65,
@@ -648,9 +649,9 @@
     }
   },
   "rewards": {
-    "goldPerSurvivalMinute": 5,
-    "goldPerTaskCompletion": 20,
-    "clearBonusGold": 100,
+    "goldPerSurvivalMinute": 3,
+    "goldPerTaskCompletion": 10,
+    "clearBonusGold": 40,
     "eliteHealingPctOfMaxHp": 25
   },
   "phases": [

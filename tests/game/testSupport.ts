@@ -73,12 +73,13 @@ export class FakePlatformAdapter implements IPlatformAdapter {
   readonly context: CanvasRenderingContext2D;
   readonly offscreenCanvases: CanvasSurface[] = [];
   readonly localValues = new Map<string, unknown>();
+  audioContext: AudioContextPort | null = null;
   screen: ScreenInfo = {
-    width: 375,
-    height: 667,
+    width: 667,
+    height: 375,
     dpr: 2,
-    safeAreaTop: 16,
-    menuButtonRect: { x: 267, y: 12, width: 96, height: 32 },
+    safeAreaTop: 20,
+    menuButtonRect: { x: 550, y: 8, width: 105, height: 32 },
   };
   private nextFrameId = 1;
 
@@ -133,7 +134,7 @@ export class FakePlatformAdapter implements IPlatformAdapter {
   }
 
   createAudioContext(): AudioContextPort | null {
-    return null;
+    return this.audioContext;
   }
 
   vibrateShort(_type?: "heavy" | "medium" | "light"): void {}

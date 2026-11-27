@@ -90,8 +90,11 @@ describe("static game configuration", () => {
       maximumMultiplier: 1.45,
     });
     expect(config.waves.simulation.selfDestruct).toMatchObject({
-      triggerRadiusPx: 105, fuseSeconds: 2, blastRadiusPx: 135,
+      triggerRadiusPx: 105, fuseSeconds: 2, blastRadiusPx: 81,
       bossDamagePct: 20, playerMaxHpDamagePct: 25,
+      playerMinTrueDamagePctOfMaxHp: 22,
+      enemyBaseDamage: 120,
+      primedMoveSpeedMultiplier: 1.2,
       flashMinimumAlphaPct: 24, flashAlphaVariationPct: 76,
     });
     expect(config.waves.simulation.arenaVisuals.ancientRoad).toMatchObject({
@@ -131,7 +134,8 @@ describe("static game configuration", () => {
       },
     });
     expect(config.waves.boss).toMatchObject({
-      health: 5000,
+      health: 100000,
+      goldDrop: 30,
       collisionDamage: 34,
       redAreaAttack: { damage: 65 },
     });
@@ -140,12 +144,15 @@ describe("static game configuration", () => {
     expect(config.waves.enemyTypes.map(({ health }) => health)).toEqual([
       130, 100, 145, 360, 1450, 95,
     ]);
+    expect(config.waves.enemyTypes.map(({ goldDrop }) => goldDrop)).toEqual([
+      0, 0, 0, 0, 5, 0,
+    ]);
     expect(config.waves.enemyTypes.map(({ attackIntervalSec }) => attackIntervalSec))
       .toEqual([1.5, 1.2, 3.2, 1.8, 2.4, 2]);
     expect(config.waves.phases.slice(0, 3).map(({ enemySpawnIntervalSec }) => enemySpawnIntervalSec))
       .toEqual([3.2, 1.8, 1.4]);
-    expect(config.waves.simulation.viewportWidthPx).toBe(375);
-    expect(config.waves.simulation.viewportHeightPx).toBe(667);
+    expect(config.waves.simulation.viewportWidthPx).toBe(667);
+    expect(config.waves.simulation.viewportHeightPx).toBe(375);
     expect(config.waves.simulation.attackVisualLifetimeSec).toBe(0.2);
     expect(config.waves.simulation.bossEngagementDistancePx).toBe(190);
     expect(config.waves.enemyTypes).toHaveLength(6);
@@ -164,7 +171,7 @@ describe("static game configuration", () => {
         enemy.attackRangePx, enemy.radiusPx, enemy.experienceDrop].every(Number.isFinite),
     )).toBe(true);
     expect(config.waves.boss).toMatchObject({
-      health: 5000,
+      health: 100000,
       collisionDamage: 34,
       redAreaAttack: {
         damage: 65,
@@ -174,9 +181,9 @@ describe("static game configuration", () => {
       },
     });
     expect(config.waves.rewards).toMatchObject({
-      goldPerSurvivalMinute: 5,
-      goldPerTaskCompletion: 20,
-      clearBonusGold: 100,
+      goldPerSurvivalMinute: 3,
+      goldPerTaskCompletion: 10,
+      clearBonusGold: 40,
     });
   });
 
@@ -205,12 +212,12 @@ describe("static game configuration", () => {
         weapon.size.basePx,
       ]),
     ).toEqual([
-      ["w_missile", 18, 0.8, 8],
-      ["w_fireball", 32, 1.4, 54],
-      ["w_pulse", 35, 2.4, 85],
-      ["w_meteor", 55, 2, 42],
-      ["w_sword", 42, 1.5, 90],
-      ["w_beam", 16, 3, 14],
+      ["w_missile", 15, 0.8, 8],
+      ["w_fireball", 26, 1.4, 54],
+      ["w_pulse", 28, 2.4, 85],
+      ["w_meteor", 44, 2, 42],
+      ["w_sword", 34, 1.5, 90],
+      ["w_beam", 13, 3, 14],
     ]);
     expect(config.weapons.weapons.find(({ id }) => id === "w_beam")).toMatchObject({
       beamDurationSec: 1.2,
@@ -224,7 +231,7 @@ describe("static game configuration", () => {
       fireballVisual: { projectileSpriteScale: 3 },
     });
     expect(config.weapons.growth).toEqual({
-      damageMultiplierPerLevel: 2,
+      damageMultiplierPerLevel: 2.8,
       areaMultiplierPerLevel: 2,
       radiusMultiplierBase: 2,
       radiusExponentPerLevel: 0.5,
@@ -256,13 +263,14 @@ describe("static game configuration", () => {
       ["b_cdr", -5, -9, -14, -20],
     ]);
     expect(config.buffs.cardSelection).toMatchObject({
-      weaponWeightPct: 22,
-      buffWeightPct: 78,
-      weaponWeightBonusAtMaxLuckPct: 18,
+      weaponWeightPct: 12,
+      buffWeightPct: 88,
+      weaponWeightBonusAtMaxLuckPct: 12,
+      ownedWeaponWeightMultiplier: 2.5,
       offerChoiceCount: 3,
       maxWeaponCardsPerOffer: 1,
       weaponGuaranteedByPlayerLevel: 3,
-      pityAfterConsecutiveMisses: 4,
+      pityAfterConsecutiveMisses: 6,
       pityForcesWeaponOnNextOffer: true,
     });
     expect(config.buffs.rarityBaseWeightsPct).toEqual({
@@ -287,7 +295,7 @@ describe("static game configuration", () => {
       maxLuck: 30,
       cardStopThresholds: { b_crit: 91, b_spd: 400, b_luck: 30 },
       cooldownReductionCapPct: 40,
-      minimumActiveSkillCooldownSec: 27,
+      minimumActiveSkillCooldownSec: 36,
     });
   });
 
@@ -301,10 +309,10 @@ describe("static game configuration", () => {
       activationMode: "manual_button",
     });
     expect(config.skills.cooldown).toEqual({
-      baseSec: 45,
+      baseSec: 60,
       startsAfterSkillDurationEnds: true,
       cooldownReductionCapPct: 40,
-      minimumSec: 27,
+      minimumSec: 36,
     });
     expect(config.skills.healthScaling).toMatchObject({
       maxHpFormula: "baseMaxHp * (1 + buffHpRatio + skillHpBonus)",
@@ -314,17 +322,18 @@ describe("static game configuration", () => {
       combineBonusesByAddition: true,
     });
     expect(config.skills.skills.map(({ id, durationSec }) => [id, durationSec])).toEqual([
-      ["s_demon", 15],
-      ["s_holy", 30],
-      ["s_life", 45],
+      ["s_demon", 10],
+      ["s_holy", 15],
+      ["s_life", 20],
     ]);
     expect(config.skills.skills[0]?.effectsPerPlayerLevelPct).toEqual({
-      attackSpeed: 10,
-      damage: 10,
-      critRate: 1,
-      critDamage: 7.5,
-      moveSpeed: 5,
+      attackSpeed: 5,
+      damage: 5,
+      critRate: 0.5,
+      critDamage: 3.75,
+      moveSpeed: 2.5,
     });
+    expect(config.skills.skills[0]?.lifestealPct).toBe(3);
     expect(config.skills.skills[0]?.bounds).toMatchObject({
       attackSpeedBonusCapPct: 250,
       attackSpeedOverflowDamageFormula: "1 + delta",
@@ -333,7 +342,7 @@ describe("static game configuration", () => {
     });
     expect(config.skills.skills[1]?.reflection).toMatchObject({
       layersPerWeaponHit: 1,
-      damagePctOfCurrentMaxHpPerLayer: 2.5,
+      damagePctOfCurrentMaxHpPerLayer: 0.83,
       maxLayers: 20,
       layerTriggerCooldownSec: 0.15,
       clearsOnEnd: true,
@@ -342,14 +351,19 @@ describe("static game configuration", () => {
       normalAndEliteDamagePct: 100,
       reflectionTriggersLifesteal: false,
     });
+    expect(
+      config.skills.skills[1]!.reflection!.maxLayers *
+        config.skills.skills[1]!.reflection!.damagePctOfCurrentMaxHpPerLayer,
+    ).toBeCloseTo(16.6);
     expect(config.skills.skills[1]).toMatchObject({
-      damageReductionPct: 45,
-      lifestealPctPerPlayerLevel: 2.5,
-      maxHpBonusPctPerPlayerLevel: 10,
+      durationSec: 15,
+      damageReductionPct: 15,
+      lifestealPctPerPlayerLevel: 0.56,
+      maxHpBonusPctPerPlayerLevel: 3.33,
     });
     expect(config.skills.skills[2]?.carnivorousPlant).toMatchObject({
-      damagePctOfCurrentMaxHpPerPlayerLevel: 1,
-      lifestealPct: 100,
+      damagePctOfCurrentMaxHpPerPlayerLevel: 0.5,
+      lifestealPct: 33.3,
       lifestealRecipient: "player",
       lifetimeSec: 20,
       attackRangePx: 150,
@@ -363,13 +377,14 @@ describe("static game configuration", () => {
         base: 1,
         perPlayerLevelAboveEntityLimit: 0.04,
       },
-      maxHealingPctOfCurrentMaxHpPerSecond: 12.5,
+      maxHealingPctOfCurrentMaxHpPerSecond: 4.17,
       bossDamagePct: 15,
     });
     expect(config.skills.skills[2]).toMatchObject({
-      maxHpBonusPct: 100,
+      durationSec: 20,
+      maxHpBonusPct: 50,
       experienceMagnetOnActivation: true,
-      experienceGainMultiplierPct: 200,
+      experienceGainMultiplierPct: 150,
     });
   });
 
@@ -415,10 +430,10 @@ describe("static game configuration", () => {
     expect(config.talents.levelCap).toBe(5);
     expect(config.talents.upgradeCostGoldPerLevel).toEqual([50, 120, 250, 450, 800]);
     expect(config.talents.talents.map(({ id, bonusPerLevel }) => [id, bonusPerLevel])).toEqual([
-      ["t_hp", 15],
-      ["t_atk", 10],
-      ["t_spd", 5],
-      ["t_pickup", 15],
+      ["t_hp", 8],
+      ["t_atk", 5],
+      ["t_spd", 3],
+      ["t_pickup", 8],
       ["t_luck", 1],
     ]);
     expect(config.talents.save).toEqual({

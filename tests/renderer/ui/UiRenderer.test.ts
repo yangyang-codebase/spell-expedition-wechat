@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { game } from "../../../src/config";
+import { game, skills, weapons } from "../../../src/config";
 import { UiInputController } from "../../../src/renderer/ui/UiInputController";
 import { UiRenderer } from "../../../src/renderer/ui/UiRenderer";
 import { createMockContext, createResult, createSnapshot, createViewport } from "./testSupport";
@@ -39,10 +39,58 @@ describe("UI renderer", () => {
     renderer.render(createSnapshot({ elapsedSeconds: game.finalBossSpawnSec - 30 }), input);
     renderer.render(createSnapshot({ elapsedSeconds: game.finalBossSpawnSec + 1 }), input);
 
-    expect(labels).toContain("Boss 0:30");
-    expect(labels).toContain("BOSS 战");
-    expect(labels).toContain("击杀 —   生存 7:00");
-    expect(labels).toContain("击杀 —   生存 7:31");
+    expect(labels).toContain("Boss 0:30 · 生存 7:00");
+    expect(labels).toContain("BOSS 战 · 生存 7:31");
+  });
+
+  it("shows configured Demon lifesteal in the skill choice summary", () => {
+    const labels: string[] = [];
+    const main = createMockContext((method, args) => {
+      if (method === "fillText") labels.push(String(args[0]));
+    });
+    const renderer = new UiRenderer(main.context, createViewport());
+
+    renderer.render(createSnapshot({
+      pendingModal: {
+        type: "skill_choice",
+        availableSkillIds: ["s_demon"],
+        choiceCount: 1,
+        playerLevel: 4,
+      },
+    }), new UiInputController());
+
+    const demon = skills.skills.find(({ id }) => id === "s_demon")!;
+    expect(labels.some((label) => label.includes(`吸血 +${demon.lifestealPct}%`))).toBe(true);
+  });
+
+  it("shows the configured damage multiplier on a weapon upgrade card", () => {
+    const labels: string[] = [];
+    const main = createMockContext((method, args) => {
+      if (method === "fillText") labels.push(String(args[0]));
+    });
+    const renderer = new UiRenderer(main.context, createViewport());
+
+    renderer.render(createSnapshot({
+      weapons: [{
+        weaponId: "w_fireball",
+        level: 1,
+        position: { x: 600, y: 600 },
+        sizePx: 54,
+        damageMultiplier: 1,
+      }],
+      pendingModal: {
+        type: "upgrade_choice",
+        cards: [{
+          type: "weapon",
+          cardId: "weapon:w_fireball",
+          weaponId: "w_fireball",
+          name: "烈焰火球",
+        }],
+      },
+    }), new UiInputController());
+
+    expect(labels.some((label) => label.includes(`伤害×${weapons.growth.damageMultiplierPerLevel}`)))
+      .toBe(true);
   });
 
   it("renders every battle and modal state without errors or real-time shadow blur", () => {
@@ -111,6 +159,32 @@ describe("UI renderer", () => {
     }
     expect(invalidRectangles).toEqual([]);
     expect(main.shadowBlurWrites).toBe(0);
+  });
+
+  it("renders the full state set at both landscape target sizes without shadow blur", () => {
+    const snapshots = [
+      createSnapshot(),
+      createSnapshot({ pendingModal: { type: "upgrade_choice", cards: [] } }),
+      createSnapshot({ pendingModal: { type: "treasure_choice", cards: [] } }),
+      createSnapshot({ pendingModal: { type: "skill_choice", availableSkillIds: ["s_demon", "s_holy"], choiceCount: 2, playerLevel: 12 } }),
+      createSnapshot({ pendingModal: { type: "pause" } }),
+      createSnapshot({ outcome: "victory", result: createResult("victory") }),
+      createSnapshot({ outcome: "defeat", result: createResult("defeat") }),
+    ];
+    for (const viewport of [
+      createViewport(),
+      {
+        ...createViewport(),
+        width: 844,
+        height: 390,
+        menuButtonRect: { x: 736, y: 12, width: 96, height: 32 },
+      },
+    ]) {
+      const main = createMockContext();
+      const renderer = new UiRenderer(main.context, viewport);
+      for (const snapshot of snapshots) expect(() => renderer.render(snapshot, new UiInputController())).not.toThrow();
+      expect(main.shadowBlurWrites).toBe(0);
+    }
   });
 
   it("shows both restart and return-to-menu actions in the settlement panel", () => {

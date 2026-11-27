@@ -233,6 +233,7 @@ export class BattleEngine {
   private nextTaskIndex = 0;
   private nextEliteSpawnAt = 0;
   private wavePhaseId = "";
+  private viewportWidth: number = waves.simulation.viewportWidthPx;
   private viewportHeight: number = waves.simulation.viewportHeightPx;
   private entitySequence = 0;
   private activeExperienceOrbCount = 0;
@@ -292,6 +293,11 @@ export class BattleEngine {
 
   setViewportHeight(logicalHeight: number): void {
     if (Number.isFinite(logicalHeight) && logicalHeight > 0) this.viewportHeight = logicalHeight;
+  }
+
+  setViewportSize(logicalWidth: number, logicalHeight: number): void {
+    if (Number.isFinite(logicalWidth) && logicalWidth > 0) this.viewportWidth = logicalWidth;
+    this.setViewportHeight(logicalHeight);
   }
 
   get elapsed(): number {
@@ -1113,10 +1119,16 @@ export class BattleEngine {
 
     if (Math.hypot(x - this.playerX, y - this.playerY) <= config.blastRadiusPx) {
       const hpBefore = this.playerStats.currentHp;
+      const mitigatedDamage = this.playerStats.maxHp *
+        config.playerMaxHpDamagePct / PERCENT_DENOMINATOR *
+        this.playerStats.stats.incomingDamageMultiplier;
+      const minimumTrueDamage = this.playerStats.maxHp *
+        config.playerMinTrueDamagePctOfMaxHp / PERCENT_DENOMINATOR;
       this.damagePlayer(
-        this.playerStats.maxHp * config.playerMaxHpDamagePct / PERCENT_DENOMINATOR,
+        Math.max(mitigatedDamage, minimumTrueDamage),
         undefined,
         "self_destruct",
+        true,
       );
       const damageTaken = hpBefore - this.playerStats.currentHp;
       if (damageTaken > 0) {
@@ -1588,8 +1600,8 @@ export class BattleEngine {
       movementDirection: { x: this.headingX, y: this.headingY },
       arenaBounds: this.arenaBounds,
       visibleBounds: {
-        left: Math.max(this.arenaBounds.left, this.playerX - waves.simulation.viewportWidthPx / 2),
-        right: Math.min(this.arenaBounds.right, this.playerX + waves.simulation.viewportWidthPx / 2),
+        left: Math.max(this.arenaBounds.left, this.playerX - this.viewportWidth / 2),
+        right: Math.min(this.arenaBounds.right, this.playerX + this.viewportWidth / 2),
         top: Math.max(this.arenaBounds.top, this.playerY - this.viewportHeight / 2),
         bottom: Math.min(this.arenaBounds.bottom, this.playerY + this.viewportHeight / 2),
       },
@@ -2333,12 +2345,15 @@ export class BattleEngine {
     baseDamage: number,
     attacker?: EnemyEntity,
     source: BattlePlayerDamageSource = "collision",
+    alreadyMitigated = false,
   ): void {
     if (source === "collision" && attacker?.kind === "normal" &&
       this.playerContactInvulnerabilityRemaining > 0) {
       return;
     }
-    const damage = baseDamage * this.playerStats.stats.incomingDamageMultiplier;
+    const damage = alreadyMitigated
+      ? baseDamage
+      : baseDamage * this.playerStats.stats.incomingDamageMultiplier;
     const appliedDamage = this.playerStats.applyDamage(damage);
     if (source === "collision" && attacker?.kind === "normal" && appliedDamage > 0) {
       this.playerContactInvulnerabilityRemaining =
@@ -2374,8 +2389,8 @@ export class BattleEngine {
   }
 
   private updatePeakVisibleEntityCount(): void {
-    const halfWidth = waves.simulation.viewportWidthPx / 2;
-    const halfHeight = waves.simulation.viewportHeightPx / 2;
+    const halfWidth = this.viewportWidth / 2;
+    const halfHeight = this.viewportHeight / 2;
     const visible = (x: number, y: number, radius = 0): boolean =>
       Math.abs(x - this.playerX) <= halfWidth + radius &&
       Math.abs(y - this.playerY) <= halfHeight + radius;

@@ -210,7 +210,7 @@ export class UpgradeDraft {
 
     const offer: UpgradeCard[] = [];
     if (includeWeapon && maxWeaponCards > 0 && availableWeapons.length > 0) {
-      offer.push(this.createWeaponCard(this.pick(availableWeapons)));
+       offer.push(this.createWeaponCard(this.pickWeightedWeapon(availableWeapons)));
     }
 
     const usedBuffIds = new Set<string>();
@@ -311,6 +311,14 @@ export class UpgradeDraft {
       throw new RangeError("Cannot select from an empty card pool");
     }
     return items[this.rng.nextInt(0, items.length)]!;
+  }
+
+  private pickWeightedWeapon(weaponIds: readonly WeaponId[]): WeaponId {
+    const ownedWeight = buffsConfig.cardSelection.ownedWeaponWeightMultiplier;
+    return this.rng.weightedChoice(weaponIds.map((weaponId) => ({
+      value: weaponId,
+      weight: this.inventory.getOwnedLevel(weaponId) ? ownedWeight : 1,
+    })));
   }
 
   private validateOfferInputs(playerLevel: number, luck: number): void {

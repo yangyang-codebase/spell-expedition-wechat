@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { skills as skillsConfig } from "../../../src/config";
 import { PlayerStatsState } from "../../../src/core/stats";
 import { SkillController } from "../../../src/core/skills";
+
+const skillDefinition = (skillId: string) =>
+  skillsConfig.skills.find(({ id }) => id === skillId)!;
 
 function createController(level: number, currentHp?: number) {
   const stats = new PlayerStatsState({ playerLevel: level }, currentHp);
@@ -45,10 +49,8 @@ describe("active skill controller", () => {
   });
 
   it.each([
-    ["s_demon", 15],
-    ["s_holy", 30],
-    ["s_life", 45],
-  ] as const)("starts %s cooldown only after its %s-second duration", (skillId, durationSec) => {
+    ...skillsConfig.skills.map(({ id, durationSec }) => [id, durationSec] as const),
+  ])("starts %s cooldown only after its %s-second duration", (skillId, durationSec) => {
     const { controller } = createController(4);
     selectSkill(controller, skillId);
     expect(controller.activate(skillId)).toBe(true);
@@ -62,9 +64,9 @@ describe("active skill controller", () => {
     expect(controller.getStatus(skillId)).toMatchObject({
       phase: "cooldown",
       durationRemainingSec: 0,
-      cooldownRemainingSec: 45,
+      cooldownRemainingSec: skillsConfig.cooldown.baseSec,
     });
-    controller.update(45);
+    controller.update(skillsConfig.cooldown.baseSec);
     expect(controller.getStatus(skillId)?.phase).toBe("ready");
   });
 
@@ -77,34 +79,39 @@ describe("active skill controller", () => {
     selectSkill(controller, "s_demon");
     expect(controller.activate("s_demon")).toBe(true);
 
-    controller.update(16);
+    const demonDuration = skillDefinition("s_demon").durationSec;
+    controller.update(demonDuration + 1);
     expect(controller.getStatus("s_demon")).toMatchObject({
       phase: "cooldown",
-      cooldownRemainingSec: 26,
+      cooldownRemainingSec: skillsConfig.cooldown.minimumSec - 1,
     });
   });
 
   it("keeps health alive and proportional while Holy and Life end in sequence", () => {
     const { stats, controller } = createController(12, 132.5);
     const baseMaxHp = stats.maxHp;
+    const holy = skillDefinition("s_holy");
+    const life = skillDefinition("s_life");
+    const holyHealthBonusRatio = holy.maxHpBonusPctPerPlayerLevel! * stats.playerLevel / 100;
+    const lifeHealthBonusRatio = life.maxHpBonusPct! / 100;
     selectSkill(controller, "s_holy");
     selectSkill(controller, "s_life");
 
     expect(controller.activate("s_holy")).toBe(true);
     const afterHoly = stats.currentHp / stats.maxHp;
-    expect(stats.maxHp).toBe(baseMaxHp * (1 + 1.2));
+    expect(stats.maxHp).toBeCloseTo(baseMaxHp * (1 + holyHealthBonusRatio));
 
     expect(controller.activate("s_life")).toBe(true);
-    expect(stats.maxHp).toBe(baseMaxHp * (1 + 1.2 + 1));
+    expect(stats.maxHp).toBeCloseTo(baseMaxHp * (1 + holyHealthBonusRatio + lifeHealthBonusRatio));
     expect(stats.currentHp).toBe(Math.ceil(afterHoly * stats.maxHp));
 
-    controller.update(30);
+    controller.update(holy.durationSec);
     expect(controller.getStatus("s_holy")?.phase).toBe("cooldown");
     expect(controller.getStatus("s_life")?.phase).toBe("active");
-    expect(stats.maxHp).toBe(baseMaxHp * 2);
+    expect(stats.maxHp).toBe(baseMaxHp * (1 + lifeHealthBonusRatio));
     expect(stats.currentHp).toBeGreaterThanOrEqual(1);
 
-    controller.update(15);
+    controller.update(life.durationSec - holy.durationSec);
     expect(controller.getStatus("s_life")?.phase).toBe("cooldown");
     expect(stats.maxHp).toBe(baseMaxHp);
     expect(stats.currentHp).toBeGreaterThanOrEqual(1);
@@ -112,8 +119,15 @@ describe("active skill controller", () => {
 
   it("emits the Life magnet event and merges level-30 plants into eight entities", () => {
     const { stats, controller } = createController(30);
+    const life = skillDefinition("s_life");
+    const plantConfig = life.carnivorousPlant!;
+    const baseMaxHp = stats.maxHp;
     selectSkill(controller, "s_life");
     expect(controller.activate("s_life")).toBe(true);
+    expect(stats.maxHp).toBeCloseTo(baseMaxHp * (1 + life.maxHpBonusPct! / 100));
+    expect(stats.stats.experienceGainMultiplier).toBeCloseTo(
+      life.experienceGainMultiplierPct! / 100,
+    );
 
     const events = controller.consumeEvents();
     expect(events[0]).toEqual({ type: "experience_magnet", skillId: "s_life" });
@@ -123,30 +137,45 @@ describe("active skill controller", () => {
     }
 
     const plantEvent = events[1];
-    expect(plantEvent.plants).toHaveLength(8);
-    expect(plantEvent.plants.every((plant) => plant.damageMultiplier === 30 / 8)).toBe(true);
-    expect(plantEvent.plants.every((plant) => plant.radiusMultiplier === 1.8)).toBe(true);
+    expect(plantEvent.plants).toHaveLength(plantConfig.maxRenderedEntities);
+    expect(plantEvent.plants.every((plant) =>
+      plant.damageMultiplier === stats.playerLevel / plantConfig.maxRenderedEntities,
+    )).toBe(true);
+    expect(plantEvent.plants.every((plant) =>
+      plant.radiusMultiplier === plantConfig.aboveEntityLimitRadiusMultiplier.maximum,
+    )).toBe(true);
     const mergedDamage = plantEvent.plants.reduce((total, plant) => total + plant.damagePerHit, 0);
-    const thirtySeparatePlantDamage =
-      30 * (stats.maxHp * (30 * 1) / 100);
-    expect(mergedDamage).toBeCloseTo(thirtySeparatePlantDamage);
+    const separatePlantDamage = stats.playerLevel *
+      (stats.maxHp * (stats.playerLevel * plantConfig.damagePctOfCurrentMaxHpPerPlayerLevel) / 100);
+    expect(mergedDamage).toBeCloseTo(separatePlantDamage);
     expect(plantEvent.plants.every((plant) => plant.invincible)).toBe(true);
   });
 
-  it("applies Holy mitigation data, Boss reflection scaling, and direct-hit-only lifesteal", () => {
+  it("applies Holy mitigation, Boss reflection scaling, and direct-hit-only lifesteal", () => {
     const { stats, controller } = createController(4, 100);
+    const holy = skillDefinition("s_holy");
+    const reflection = holy.reflection!;
     selectSkill(controller, "s_holy");
     expect(controller.activate("s_holy")).toBe(true);
     stats.setCurrentHp(1);
     const healthBeforeHit = stats.currentHp;
 
     const hit = controller.resolveDirectWeaponHit(100);
-    expect(hit).toEqual({ healingApplied: 10, reflectionLayerAdded: true });
+    expect(hit.healingApplied).toBeCloseTo(
+      100 * holy.lifestealPctPerPlayerLevel! * stats.playerLevel / 100,
+    );
+    expect(hit.reflectionLayerAdded).toBe(true);
     const healthAfterDirectHit = stats.currentHp;
     expect(healthAfterDirectHit).toBeGreaterThan(healthBeforeHit);
-    expect(stats.stats.incomingDamageMultiplier).toBeCloseTo(0.55);
-    expect(controller.resolveReflectionDamage("normal")).toBeCloseTo(stats.maxHp * 0.025);
-    expect(controller.resolveReflectionDamage("boss")).toBeCloseTo(stats.maxHp * 0.025 * 0.2);
+    expect(stats.stats.incomingDamageMultiplier).toBeCloseTo(
+      1 - holy.damageReductionPct! / 100,
+    );
+    expect(controller.resolveReflectionDamage("normal")).toBeCloseTo(
+      stats.maxHp * reflection.damagePctOfCurrentMaxHpPerLayer / 100,
+    );
+    expect(controller.resolveReflectionDamage("boss")).toBeCloseTo(
+      stats.maxHp * reflection.damagePctOfCurrentMaxHpPerLayer / 100 * reflection.bossDamagePct / 100,
+    );
     expect(stats.currentHp).toBe(healthAfterDirectHit);
 
     expect(controller.resolveDirectWeaponHit(100).reflectionLayerAdded).toBe(false);
@@ -155,11 +184,55 @@ describe("active skill controller", () => {
     controller.update(0.01);
     expect(controller.resolveDirectWeaponHit(100).reflectionLayerAdded).toBe(true);
     expect(controller.getStatus("s_holy")?.reflectionLayers).toBe(2);
-    expect(controller.resolveReflectionDamage("boss")).toBeCloseTo(stats.maxHp * 0.025 * 2 * 0.2);
+    expect(controller.resolveReflectionDamage("boss")).toBeCloseTo(
+      stats.maxHp * reflection.damagePctOfCurrentMaxHpPerLayer / 100 * 2 *
+        reflection.bossDamagePct / 100,
+    );
+  });
+
+  it("heals direct weapon damage from Demon lifesteal without Holy", () => {
+    const { stats, controller } = createController(4, 1);
+    const demon = skillDefinition("s_demon");
+    selectSkill(controller, "s_demon");
+    expect(controller.activate("s_demon")).toBe(true);
+    stats.setCurrentHp(1);
+
+    const hit = controller.resolveDirectWeaponHit(100);
+
+    expect(stats.stats.layers.skills.lifestealPct).toBe(demon.lifestealPct);
+    expect(hit.healingApplied).toBeCloseTo(demon.lifestealPct!);
+    expect(hit.reflectionLayerAdded).toBe(false);
+    expect(stats.currentHp).toBeCloseTo(1 + demon.lifestealPct!);
+  });
+
+  it("adds Demon and Holy lifesteal while reflection damage grants no extra healing", () => {
+    const { stats, controller } = createController(12, 1);
+    const demon = skillDefinition("s_demon");
+    const holy = skillDefinition("s_holy");
+    selectSkill(controller, "s_demon");
+    selectSkill(controller, "s_holy");
+    expect(controller.activate("s_demon")).toBe(true);
+    expect(controller.activate("s_holy")).toBe(true);
+    stats.setCurrentHp(1);
+
+    const totalLifestealPct = demon.lifestealPct! +
+      holy.lifestealPctPerPlayerLevel! * stats.playerLevel;
+    const hit = controller.resolveDirectWeaponHit(100);
+    const healthAfterDirectHit = stats.currentHp;
+    const reflectionDamage = controller.resolveReflectionDamage("normal");
+
+    expect(stats.stats.layers.skills.lifestealPct).toBeCloseTo(totalLifestealPct);
+    expect(hit.healingApplied).toBeCloseTo(totalLifestealPct);
+    expect(hit.reflectionLayerAdded).toBe(true);
+    expect(reflectionDamage).toBeGreaterThan(0);
+    expect(stats.currentHp).toBe(healthAfterDirectHit);
   });
 
   it("reduces plant Boss damage and caps their combined healing each second", () => {
     const { stats, controller } = createController(4, 1);
+    const plantConfig = skillDefinition("s_life").carnivorousPlant!;
+    const bossDamagePct = plantConfig.bossDamagePct;
+    const healingCap = plantConfig.maxHealingPctOfCurrentMaxHpPerSecond / 100;
     selectSkill(controller, "s_life");
     expect(controller.activate("s_life")).toBe(true);
     stats.setCurrentHp(1);
@@ -167,16 +240,16 @@ describe("active skill controller", () => {
 
     const firstHit = controller.resolvePlantHit(1000, "normal");
     const secondHit = controller.resolvePlantHit(1000, "normal");
-    expect(firstHit.damage).toBe(1000);
-    expect(firstHit.healingApplied).toBe(maxHp * 0.125);
+    expect(firstHit.damage).toBe(1000 * plantConfig.normalAndEliteDamagePct / 100);
+    expect(firstHit.healingApplied).toBe(maxHp * healingCap);
     expect(secondHit.healingApplied).toBe(0);
-    expect(stats.currentHp).toBe(1 + maxHp * 0.125);
+    expect(stats.currentHp).toBe(1 + maxHp * healingCap);
 
     controller.update(1);
     stats.setCurrentHp(1);
     const bossHit = controller.resolvePlantHit(1000, "boss");
-    expect(bossHit.damage).toBe(150);
-    expect(bossHit.healingApplied).toBe(maxHp * 0.125);
-    expect(bossHit.healingApplied).toBeLessThanOrEqual(maxHp * 0.125);
+    expect(bossHit.damage).toBe(1000 * bossDamagePct / 100);
+    expect(bossHit.healingApplied).toBe(maxHp * healingCap);
+    expect(bossHit.healingApplied).toBeLessThanOrEqual(maxHp * healingCap);
   });
 });

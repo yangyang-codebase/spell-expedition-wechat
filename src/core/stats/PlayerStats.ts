@@ -241,6 +241,9 @@ export function calculatePlayerStats(input: PlayerStatsInput): PlayerStatsSnapsh
     if (definition.lifestealPctPerPlayerLevel !== undefined) {
       skillLayer.lifestealPct += definition.lifestealPctPerPlayerLevel * level;
     }
+    if (definition.lifestealPct !== undefined) {
+      skillLayer.lifestealPct += definition.lifestealPct;
+    }
     if (definition.experienceGainMultiplierPct !== undefined) {
       skillLayer.experienceGainMultiplier = percentToRatio(
         definition.experienceGainMultiplierPct,

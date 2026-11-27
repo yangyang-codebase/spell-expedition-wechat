@@ -6,6 +6,13 @@ import { calculateMetaLayout, type MetaLayout, type MetaView } from "./MetaLayou
 const GOLD = "#f2c56d";
 const TEXT = "#e8e9f2";
 const MUTED = "#a9a8bc";
+export const HEALTH_GAME_NOTICE = "抵制不良游戏，拒绝盗版游戏。注意自我保护，谨防受骗上当。适度游戏益脑，沉迷游戏伤身。合理安排时间，享受健康生活。";
+const HEALTH_NOTICE_LINES = [
+  "抵制不良游戏，拒绝盗版游戏。",
+  "注意自我保护，谨防受骗上当。",
+  "适度游戏益脑，沉迷游戏伤身。",
+  "合理安排时间，享受健康生活。",
+] as const;
 
 export class MetaRenderer {
   private viewport: UiViewport;
@@ -49,7 +56,7 @@ export class MetaRenderer {
     context.textAlign = "center";
     context.font = "700 27px system-ui, sans-serif";
     context.fillStyle = TEXT;
-    context.fillText("黑色肉鸽", layout.width / 2, layout.titleY);
+    context.fillText("黑色肉鸽", layout.titleX, layout.titleY);
 
     if (view === "menu") this.drawMenu(layout, save);
     else this.drawTalents(layout, save);
@@ -72,7 +79,39 @@ export class MetaRenderer {
       context.fillStyle = MUTED;
       context.fillText(`累计通关  ${save.totalClears}`, summary.x + summary.width - 16, summary.y + 48);
     }
-    for (const button of layout.buttons) this.drawButton(button.rect, button.label, false);
+    for (const button of layout.buttons) {
+      if (button.action.type !== "open_age_rating") this.drawButton(button.rect, button.label, false);
+    }
+    if (layout.ageBadge) this.drawAgeBadge(layout.ageBadge);
+    if (layout.healthNotice) this.drawHealthNotice(layout.healthNotice);
+  }
+
+  private drawAgeBadge(rect: NonNullable<MetaLayout["ageBadge"]>): void {
+    const context = this.context;
+    context.beginPath();
+    context.arc(rect.x + rect.width / 2, rect.y + rect.height / 2, rect.width / 2 - 1, 0, Math.PI * 2);
+    context.fillStyle = "rgba(23, 29, 45, 0.98)";
+    context.fill();
+    context.strokeStyle = GOLD;
+    context.lineWidth = 2;
+    context.stroke();
+    context.fillStyle = GOLD;
+    context.font = "700 12px system-ui, sans-serif";
+    context.textAlign = "center";
+    context.fillText("12+", rect.x + rect.width / 2, rect.y + rect.height / 2);
+  }
+
+  private drawHealthNotice(rect: NonNullable<MetaLayout["healthNotice"]>): void {
+    const context = this.context;
+    context.fillStyle = "rgba(198, 195, 210, 0.82)";
+    context.font = "10px system-ui, sans-serif";
+    context.textAlign = "center";
+    HEALTH_NOTICE_LINES.forEach((line, index) => {
+      const column = index % 2;
+      const row = Math.floor(index / 2);
+      const centerX = rect.x + rect.width * (column === 0 ? 0.25 : 0.75);
+      context.fillText(line, centerX, rect.y + 8 + row * 15);
+    });
   }
 
   private drawTalents(layout: MetaLayout, save: SaveData): void {

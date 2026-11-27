@@ -15,6 +15,8 @@ const baseStats = {
   critDamagePct: 150,
 };
 const fireballDefinition = weaponsConfig.weapons.find(({ id }) => id === "w_fireball")!;
+const missileDefinition = weaponsConfig.weapons.find(({ id }) => id === "w_missile")!;
+const beamDefinition = weaponsConfig.weapons.find(({ id }) => id === "w_beam")!;
 
 function createFrame(targets: readonly CombatTarget[]): WeaponFrameContext {
   return {
@@ -41,12 +43,24 @@ describe("weapon inventory and combat", () => {
     inventory.applyUpgrade("w_missile");
     inventory.applyUpgrade("w_missile");
     const missile = inventory.getWeaponStats("w_missile");
+    const levelFourDamageMultiplier = Math.pow(
+      weaponsConfig.growth.damageMultiplierPerLevel,
+      weaponsConfig.levelCap - 1,
+    );
+    const levelFourAreaMultiplier = Math.pow(
+      weaponsConfig.growth.areaMultiplierPerLevel,
+      weaponsConfig.levelCap - 1,
+    );
+    const levelFourRadiusMultiplier = Math.pow(
+      weaponsConfig.growth.radiusMultiplierBase,
+      weaponsConfig.growth.radiusExponentPerLevel * (weaponsConfig.levelCap - 1),
+    );
 
     expect(missile.level).toBe(4);
-    expect(missile.damage).toBe(18 * 8);
-    expect(missile.areaMultiplier).toBe(8);
-    expect(missile.radiusMultiplier).toBeCloseTo(Math.pow(2, 1.5));
-    expect(missile.sizePx).toBeCloseTo(8 * Math.pow(2, 1.5));
+    expect(missile.damage).toBe(missileDefinition.baseDamage * levelFourDamageMultiplier);
+    expect(missile.areaMultiplier).toBe(levelFourAreaMultiplier);
+    expect(missile.radiusMultiplier).toBeCloseTo(levelFourRadiusMultiplier);
+    expect(missile.sizePx).toBeCloseTo(missileDefinition.size.basePx * levelFourRadiusMultiplier);
     expect(inventory.getUpgradePool()).not.toContain("w_missile");
     expect(inventory.applyUpgrade("w_missile").kind).toBe("unavailable");
   });
@@ -70,12 +84,24 @@ describe("weapon inventory and combat", () => {
       }
       const stats = inventory.getWeaponStats(definition.id);
 
-      expect(stats.damage).toBe(definition.baseDamage * 8);
-      expect(stats.areaMultiplier).toBe(8);
-      expect(stats.radiusMultiplier).toBeCloseTo(Math.pow(2, 1.5));
-      expect(stats.sizePx).toBeCloseTo(definition.size.basePx * Math.pow(2, 1.5));
+      const damageMultiplier = Math.pow(
+        weaponsConfig.growth.damageMultiplierPerLevel,
+        weaponsConfig.levelCap - 1,
+      );
+      const areaMultiplier = Math.pow(
+        weaponsConfig.growth.areaMultiplierPerLevel,
+        weaponsConfig.levelCap - 1,
+      );
+      const radiusMultiplier = Math.pow(
+        weaponsConfig.growth.radiusMultiplierBase,
+        weaponsConfig.growth.radiusExponentPerLevel * (weaponsConfig.levelCap - 1),
+      );
+      expect(stats.damage).toBe(definition.baseDamage * damageMultiplier);
+      expect(stats.areaMultiplier).toBe(areaMultiplier);
+      expect(stats.radiusMultiplier).toBeCloseTo(radiusMultiplier);
+      expect(stats.sizePx).toBeCloseTo(definition.size.basePx * radiusMultiplier);
       if (definition.id === "w_fireball") {
-        expect(stats.projectileRadiusPx).toBeCloseTo(definition.projectileRadiusPx! * Math.pow(2, 1.5));
+        expect(stats.projectileRadiusPx).toBeCloseTo(definition.projectileRadiusPx! * radiusMultiplier);
       }
       expect(inventory.getUpgradePool()).not.toContain(definition.id);
     }
@@ -136,7 +162,7 @@ describe("weapon inventory and combat", () => {
     expect(firstShot).toHaveLength(1);
     expect(firstShot[0]).toMatchObject({
       targetId: "near",
-      damage: 18 * 1.5 * 2,
+      damage: missileDefinition.baseDamage * 1.5 * 2,
       critical: true,
     });
     expect(firstShot[0]?.impactDelaySec).toBeCloseTo(48 / 480);
@@ -165,7 +191,7 @@ describe("weapon inventory and combat", () => {
     expect(beamHits.map(({ tickIndex }) => tickIndex)).toEqual(
       Array.from({ length: 12 }, (_, index) => index),
     );
-    expect(beamHits.every(({ damage }) => damage === 16 * 2)).toBe(true);
+    expect(beamHits.every(({ damage }) => damage === beamDefinition.baseDamage * 2)).toBe(true);
   });
 
   it("emits visible cast snapshots for empty pulse, meteor, sword, and beam attacks", () => {

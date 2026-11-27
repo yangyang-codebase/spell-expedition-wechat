@@ -4,4 +4,5 @@ export interface AudioContextPort {
   createGain(): GainNode;
   createOscillator(): OscillatorNode;
   resume(): Promise<void> | void;
+  suspend?(): Promise<void> | void;
 }

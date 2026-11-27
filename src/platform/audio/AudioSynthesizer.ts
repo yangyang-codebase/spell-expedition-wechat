@@ -62,6 +62,15 @@ export class AudioSynthesizer {
     }
   }
 
+  suspend(): void {
+    if (!this.context?.suspend) return;
+    try {
+      void Promise.resolve(this.context.suspend()).catch(() => undefined);
+    } catch {
+      this.context = null;
+    }
+  }
+
   play(cue: SoundCue, enabled: boolean): void {
     if (!enabled) return;
     const context = this.getContext();

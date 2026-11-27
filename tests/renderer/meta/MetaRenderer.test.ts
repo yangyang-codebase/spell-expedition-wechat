@@ -6,11 +6,11 @@ import { MetaRenderer } from "../../../src/renderer/meta/MetaRenderer";
 import type { UiViewport } from "../../../src/renderer/ui/UiLayout";
 
 const viewport: UiViewport = {
-  width: 375,
-  height: 667,
+  width: 667,
+  height: 375,
   dpr: 2,
-  safeAreaTop: 16,
-  menuButtonRect: { x: 267, y: 12, width: 96, height: 32 },
+  safeAreaTop: 20,
+  menuButtonRect: { x: 550, y: 8, width: 105, height: 32 },
 };
 
 describe("MetaRenderer layout and input", () => {
@@ -21,11 +21,63 @@ describe("MetaRenderer layout and input", () => {
     const capsuleBottom = viewport.menuButtonRect!.y + viewport.menuButtonRect!.height;
 
     expect(menu.titleY).toBeGreaterThan(capsuleBottom);
-    expect(menu.buttons.every(({ rect }) => rect.y > capsuleBottom && rect.y + rect.height <= menu.height)).toBe(true);
+    expect(menu.buttons.filter(({ action }) => action.type !== "open_age_rating")
+      .every(({ rect }) => rect.y > capsuleBottom && rect.y + rect.height <= menu.height)).toBe(true);
+    expect(menu.ageBadge).toBeDefined();
+    expect(rectanglesOverlap(menu.ageBadge!, viewport.menuButtonRect!)).toBe(false);
+    expect(menu.healthNotice).toBeDefined();
+    expect(menu.buttons.filter(({ action }) => action.type !== "open_age_rating")
+      .every(({ rect }) => !rectanglesOverlap(rect, menu.healthNotice!))).toBe(true);
+    const talentButton = menu.buttons.find(({ action }) => action.type === "open_talents")!;
+    const settingButtons = menu.buttons.filter(({ action }) =>
+      action.type === "toggle_setting",
+    );
+    expect(settingButtons[0]!.rect.y - (talentButton.rect.y + talentButton.rect.height)).toBe(12);
+    expect(menu.healthNotice!.y + menu.healthNotice!.height).toBeLessThanOrEqual(menu.height);
     expect(talentPage.talentRows).toHaveLength(5);
-    expect(talentPage.talentRows[0]!.rect.y).toBeGreaterThan(capsuleBottom);
+    expect(talentPage.talentRows.every(({ rect }) =>
+      rect.y >= capsuleBottom && rect.y + rect.height <= talentPage.height)).toBe(true);
     const back = talentPage.buttons.at(-1)!;
     expect(back.rect.y + back.rect.height).toBeLessThanOrEqual(talentPage.height);
+  });
+
+  it("keeps landscape menu and talent controls clear of the capsule at both target sizes", () => {
+    for (const size of [
+      { width: 667, height: 375 },
+      { width: 844, height: 390 },
+    ]) {
+      const nextViewport: UiViewport = {
+        ...viewport,
+        ...size,
+        menuButtonRect: { x: size.width - 108, y: 12, width: 96, height: 32 },
+      };
+      const capsule = {
+        x: nextViewport.menuButtonRect!.x,
+        y: nextViewport.menuButtonRect!.y,
+        width: nextViewport.menuButtonRect!.width,
+        height: nextViewport.menuButtonRect!.height,
+      };
+      const menu = calculateMetaLayout("menu", nextViewport, talents.save.defaultValue);
+      const talentPage = calculateMetaLayout("talents", nextViewport, talents.save.defaultValue);
+      const capsuleLogical = {
+        x: capsule.x / menu.scale,
+        y: capsule.y / menu.scale,
+        width: capsule.width / menu.scale,
+        height: capsule.height / menu.scale,
+      };
+      expect(rectanglesOverlap(menu.ageBadge!, capsuleLogical)).toBe(false);
+      expect(menu.buttons.every(({ rect }) =>
+        rect.x >= 0 && rect.y >= 0 && rect.x + rect.width <= menu.width && rect.y + rect.height <= menu.height &&
+        !rectanglesOverlap(rect, capsuleLogical),
+      )).toBe(true);
+      expect(menu.healthNotice!.y + menu.healthNotice!.height).toBeLessThanOrEqual(menu.height);
+      expect(talentPage.talentRows.every(({ rect }) =>
+        rect.y >= 0 && rect.y + rect.height <= talentPage.height,
+      )).toBe(true);
+      expect(talentPage.buttons.every(({ rect }) =>
+        rect.y >= 0 && rect.y + rect.height <= talentPage.height,
+      )).toBe(true);
+    }
   });
 
   it("routes enabled menu and talent actions, blocking unaffordable upgrades", () => {
@@ -69,3 +121,11 @@ describe("MetaRenderer layout and input", () => {
     expect(shadowBlurWrites).toBe(0);
   });
 });
+
+function rectanglesOverlap(
+  first: { readonly x: number; readonly y: number; readonly width: number; readonly height: number },
+  second: { readonly x: number; readonly y: number; readonly width: number; readonly height: number },
+): boolean {
+  return first.x < second.x + second.width && first.x + first.width > second.x &&
+    first.y < second.y + second.height && first.y + first.height > second.y;
+}

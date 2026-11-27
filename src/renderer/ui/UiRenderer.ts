@@ -1,11 +1,12 @@
 import { buffs, game, skills, weapons } from "../../config";
 import type { BattleModal, BattleSnapshot, BattleWeaponSnapshot } from "../../core/battle";
 import type { UpgradeCard } from "../../core/progression";
-import type { UiLayout, UiPoint, UiRect, UiSkillButton, UiViewport } from "./UiLayout";
-import { calculateUiLayout } from "./UiLayout";
+import type { UiLayout, UiModalLayout, UiPoint, UiRect, UiSkillButton, UiViewport } from "./UiLayout";
+import { calculateUiLayout, JOYSTICK_RADIUS } from "./UiLayout";
 import type { UiInputController } from "./UiInputController";
 
 const EDGE = 12;
+const JOYSTICK_KNOB_TRAVEL = 24;
 const RARITY_COLORS = {
   common: "#e5edf8",
   rare: "#63c8ff",
@@ -27,10 +28,12 @@ const WEAPON_COLORS: Readonly<Record<string, string>> = {
 };
 const SKILL_SUMMARIES: Readonly<Record<string, (level: number) => string>> = {
   s_demon: (level) => {
-    const values = skills.skills.find((skill) => skill.id === "s_demon")?.effectsPerPlayerLevelPct;
-    return values
-      ? `Lv.${level} 按等级强化攻速、伤害、暴击与移速`
-      : "";
+    const skill = skills.skills.find((entry) => entry.id === "s_demon");
+    if (!skill?.effectsPerPlayerLevelPct) return "";
+    const lifestealSummary = skill.lifestealPct === undefined
+      ? ""
+      : ` · 吸血 +${skill.lifestealPct}%`;
+    return `Lv.${level} 按等级强化攻速、伤害、暴击与移速${lifestealSummary}`;
   },
   s_holy: (level) => {
     const skill = skills.skills.find((entry) => entry.id === "s_holy");
@@ -86,8 +89,8 @@ export class UiRenderer {
     context.font = "12px system-ui, sans-serif";
     this.lastSnapshot = snapshot;
     this.drawHud(snapshot, layout, options.killCount ?? snapshot.result?.killCount);
-    if (layout.modal) this.drawModal(layout.modal.modal, layout.modal.rect, layout);
-    if (!layout.modal && input.joystick) this.drawJoystick(input.joystick);
+    if (!layout.modal) this.drawJoystick(layout.joystickGuide, input.joystick);
+    if (layout.modal) this.drawModal(layout.modal, layout);
     context.restore();
     return layout;
   }
@@ -95,83 +98,87 @@ export class UiRenderer {
   private drawHud(snapshot: BattleSnapshot, layout: UiLayout, killCount: number | undefined): void {
     const context = this.context;
     const { x, y, width } = layout.hud;
-    roundedRect(context, x, y, width, layout.hud.height, 10);
-    context.fillStyle = "rgba(13, 17, 31, 0.93)";
-    context.fill();
-    context.strokeStyle = "rgba(86, 121, 177, 0.62)";
-    context.lineWidth = 1;
-    context.stroke();
+    if (width > 0 && layout.hud.height > 0) {
+      roundedRect(context, x, y, width, layout.hud.height, 7);
+      context.fillStyle = "rgba(10, 14, 26, 0.62)";
+      context.fill();
 
-    context.fillStyle = "#ecf5ff";
-    context.font = "600 11px system-ui, sans-serif";
-    context.fillText(`HP ${Math.ceil(snapshot.player.currentHp)} / ${Math.ceil(snapshot.player.maxHp)}`, x + EDGE, y + 10);
-    context.textAlign = "right";
-    context.fillStyle = "#9bb4d9";
-    const timeLabel = snapshot.elapsedSeconds < game.finalBossSpawnSec
-      ? `Boss ${formatTime(game.finalBossSpawnSec - snapshot.elapsedSeconds)}`
-      : "BOSS 战";
-    context.fillText(timeLabel, x + width - EDGE, y + 10);
-    context.textAlign = "left";
-    drawBar(
-      context,
-      x + EDGE,
-      y + 19,
-      width - EDGE * 2,
-      6,
-      snapshot.player.currentHp / snapshot.player.maxHp,
-      "#ff547a",
-      "rgba(55, 27, 48, 0.95)",
-    );
+      context.fillStyle = "#ecf5ff";
+      context.font = "600 9px system-ui, sans-serif";
+      context.textAlign = "left";
+      context.fillText(`HP ${Math.ceil(snapshot.player.currentHp)}/${Math.ceil(snapshot.player.maxHp)}`, x + 8, y + 8);
+      drawBar(
+        context,
+        x + 8,
+        y + 15,
+        Math.max(0, width - 16),
+        5,
+        snapshot.player.currentHp / snapshot.player.maxHp,
+        "#ff547a",
+        "rgba(55, 27, 48, 0.95)",
+      );
 
-    context.fillStyle = "#c6d6f2";
-    context.fillText(`Lv.${snapshot.player.level}`, x + EDGE, y + 39);
-    context.fillStyle = "#8899bb";
-    context.font = "10px system-ui, sans-serif";
-    context.fillText(
-      `击杀 ${killCount ?? "—"}   生存 ${formatTime(snapshot.elapsedSeconds)}`,
-      x + 55,
-      y + 39,
-    );
-    drawBar(
-      context,
-      x + EDGE,
-      y + 48,
-      width - EDGE * 2,
-      5,
-      snapshot.player.experience / snapshot.player.experienceToNextLevel,
-      "#5ee8d2",
-      "rgba(27, 55, 60, 0.95)",
-    );
-
-    let chipX = x + EDGE;
-    for (const weapon of snapshot.weapons) {
-      if (chipX + 42 > x + width - EDGE) break;
-      this.drawWeaponChip(weapon, chipX, y + 60);
-      chipX += 44;
+      context.fillStyle = "#c6d6f2";
+      context.font = "600 9px system-ui, sans-serif";
+      context.fillText(`Lv.${snapshot.player.level}`, x + 8, y + 28);
+      context.textAlign = "right";
+      context.fillStyle = "#b8c6df";
+      context.fillText(`击杀 ${killCount ?? "—"}`, x + width - 8, y + 28);
+      context.textAlign = "left";
+      drawBar(
+        context,
+        x + 8,
+        y + 37,
+        Math.max(0, width - 16),
+        4,
+        snapshot.player.experience / snapshot.player.experienceToNextLevel,
+        "#5ee8d2",
+        "rgba(27, 55, 60, 0.95)",
+      );
     }
 
+    this.drawCenterTimer(snapshot, layout.timer);
+    snapshot.weapons.slice(0, layout.weaponChips.length).forEach((weapon, index) => {
+      const rect = layout.weaponChips[index]!;
+      if (rect.width > 0 && rect.height > 0) this.drawWeaponChip(weapon, rect);
+    });
     this.drawPauseButton(layout);
     if (layout.task) this.drawTaskBanner(snapshot, layout.task);
     for (const button of layout.skills) this.drawSkillButton(button);
   }
 
-  private drawWeaponChip(weapon: BattleWeaponSnapshot, x: number, y: number): void {
+  private drawCenterTimer(snapshot: BattleSnapshot, rect: UiRect): void {
+    if (rect.width <= 0 || rect.height <= 0) return;
     const context = this.context;
     context.save();
-    roundedRect(context, x, y, 40, 23, 5);
-    context.fillStyle = "rgba(33, 40, 62, 0.82)";
+    roundedRect(context, rect.x, rect.y, rect.width, rect.height, rect.height / 2);
+    context.fillStyle = "rgba(10, 14, 26, 0.62)";
     context.fill();
-    context.strokeStyle = WEAPON_COLORS[weapon.weaponId] ?? "#b7c6dd";
-    context.globalAlpha = 0.75;
-    context.stroke();
-    context.globalAlpha = 1;
+    const timeLabel = snapshot.elapsedSeconds < game.finalBossSpawnSec
+      ? `Boss ${formatTime(game.finalBossSpawnSec - snapshot.elapsedSeconds)} · 生存 ${formatTime(snapshot.elapsedSeconds)}`
+      : `BOSS 战 · 生存 ${formatTime(snapshot.elapsedSeconds)}`;
+    context.fillStyle = "#dbe5f7";
+    context.font = "600 9px system-ui, sans-serif";
+    context.textAlign = "center";
+    context.fillText(timeLabel, rect.x + rect.width / 2, rect.y + rect.height / 2, Math.max(0, rect.width - 8));
+    context.restore();
+  }
+
+  private drawWeaponChip(weapon: BattleWeaponSnapshot, rect: UiRect): void {
+    const context = this.context;
+    context.save();
     context.fillStyle = WEAPON_COLORS[weapon.weaponId] ?? "#dce8fa";
-    context.fillRect(x + 3, y + 4, 3, 15);
+    context.fillRect(rect.x, rect.y + 2, Math.min(2, rect.width), Math.max(0, rect.height - 4));
     context.fillStyle = "#e4eafb";
-    context.font = "9px system-ui, sans-serif";
+    context.font = "600 8px system-ui, sans-serif";
     context.textAlign = "center";
     context.textBaseline = "middle";
-    context.fillText(weaponShortName(weapon.weaponId) + weapon.level, x + 22, y + 11.5);
+    context.fillText(
+      weaponShortName(weapon.weaponId) + weapon.level,
+      rect.x + rect.width / 2 + 1,
+      rect.y + rect.height / 2,
+      Math.max(0, rect.width - 3),
+    );
     context.restore();
   }
 
@@ -193,33 +200,33 @@ export class UiRenderer {
 
   private drawTaskBanner(snapshot: BattleSnapshot, rect: UiRect): void {
     const task = snapshot.task;
-    if (!task) return;
+    if (!task || rect.width <= 0 || rect.height <= 0) return;
     const context = this.context;
     roundedRect(context, rect.x, rect.y, rect.width, rect.height, 8);
-    context.fillStyle = "rgba(19, 15, 35, 0.92)";
+    context.fillStyle = "rgba(19, 15, 35, 0.68)";
     context.fill();
-    context.strokeStyle = task.currentHealth !== undefined ? "#7d9cff" : "#ac78e8";
-    context.stroke();
+    const progress = task.currentHealth !== undefined && task.maxHealth !== undefined
+      ? `HP ${Math.ceil(task.currentHealth)}/${Math.ceil(task.maxHealth)}`
+      : task.currentKills !== undefined && task.requiredKills !== undefined
+        ? `${task.currentKills}/${task.requiredKills}`
+        : `${Math.round(taskProgressRatio(task) * 100)}%`;
+    context.font = "600 8px system-ui, sans-serif";
+    context.textAlign = "left";
     context.fillStyle = "#f0e9ff";
-    context.font = "600 10px system-ui, sans-serif";
-    context.fillText(task.name, rect.x + EDGE, rect.y + 12);
+    context.fillText(task.name, rect.x + 8, rect.y + 10, Math.min(60, Math.max(0, rect.width - 16)));
+    context.textAlign = "center";
+    context.fillStyle = "#c2b7df";
+    context.fillText(progress, rect.x + rect.width / 2, rect.y + 10, Math.min(80, Math.max(0, rect.width - 88)));
     context.textAlign = "right";
     context.fillStyle = "#c2b7df";
-    context.font = "10px system-ui, sans-serif";
-    const progress = task.currentHealth !== undefined && task.maxHealth !== undefined
-      ? `HP ${Math.ceil(task.currentHealth)} / ${Math.ceil(task.maxHealth)}`
-      : task.currentKills !== undefined && task.requiredKills !== undefined
-        ? `${task.currentKills} / ${task.requiredKills}`
-        : `${Math.round(taskProgressRatio(task) * 100)}%`;
-    context.fillText(formatTime(task.secondsRemaining), rect.x + rect.width - EDGE, rect.y + 12);
+    context.fillText(formatTime(task.secondsRemaining), rect.x + rect.width - 8, rect.y + 10, Math.min(30, Math.max(0, rect.width - 16)));
     context.textAlign = "left";
-    context.fillText(progress, rect.x + EDGE + 88, rect.y + 12);
     drawBar(
       context,
-      rect.x + EDGE,
-      rect.y + 25,
-      rect.width - EDGE * 2,
-      5,
+      rect.x + 8,
+      rect.y + rect.height - 3,
+      Math.max(0, rect.width - 16),
+      3,
       taskProgressRatio(task),
       "#ad7aff",
       "rgba(49, 34, 70, 0.9)",
@@ -280,24 +287,28 @@ export class UiRenderer {
     context.textAlign = "left";
   }
 
-  private drawJoystick(joystick: { readonly center: UiPoint; readonly movement: UiPoint }): void {
+  private drawJoystick(
+    guide: UiPoint,
+    joystick?: { readonly center: UiPoint; readonly movement: UiPoint },
+  ): void {
     const context = this.context;
+    const center = joystick?.center ?? guide;
     context.save();
-    context.globalAlpha = 0.28;
+    context.globalAlpha = joystick ? 0.36 : 0.18;
     context.fillStyle = "rgba(102, 189, 255, 0.08)";
     context.strokeStyle = "#86dcff";
     context.lineWidth = 2;
     context.beginPath();
-    context.arc(joystick.center.x, joystick.center.y, 38, 0, Math.PI * 2);
+    context.arc(center.x, center.y, JOYSTICK_RADIUS, 0, Math.PI * 2);
     context.fill();
     context.stroke();
-    context.globalAlpha = 0.48;
+    context.globalAlpha = joystick ? 0.56 : 0.18;
     context.fillStyle = "rgba(196, 241, 255, 0.72)";
     context.beginPath();
     context.arc(
-      joystick.center.x + joystick.movement.x * 24,
-      joystick.center.y + joystick.movement.y * 24,
-      14,
+      center.x + (joystick?.movement.x ?? 0) * JOYSTICK_KNOB_TRAVEL,
+      center.y + (joystick?.movement.y ?? 0) * JOYSTICK_KNOB_TRAVEL,
+      joystick ? 14 : 10,
       0,
       Math.PI * 2,
     );
@@ -305,7 +316,8 @@ export class UiRenderer {
     context.restore();
   }
 
-  private drawModal(modal: BattleModal, rect: UiRect, layout: UiLayout): void {
+  private drawModal(modalLayout: UiModalLayout, layout: UiLayout): void {
+    const { modal, rect } = modalLayout;
     const context = this.context;
     context.fillStyle = "rgba(1, 3, 10, 0.78)";
     context.fillRect(0, 0, layout.width, layout.height);
@@ -328,22 +340,23 @@ export class UiRenderer {
           rect.y + 30,
         );
         modal.cards.forEach((card, index) => {
-          const y = rect.y + 62 + index * 78;
-          this.drawUpgradeCard(card, y, rect);
+          const button = modalLayout.buttons[index];
+          if (button) this.drawUpgradeCard(card, button.rect);
         });
         break;
       case "skill_choice":
         context.fillText(`Lv.${modal.playerLevel} · 选择主动技能`, rect.x + rect.width / 2, rect.y + 30);
         modal.availableSkillIds.slice(0, modal.choiceCount).forEach((skillId, index) => {
-          this.drawSkillCard(skillId, index, rect);
+          const button = modalLayout.buttons[index];
+          if (button) this.drawSkillCard(skillId, button.rect);
         });
         break;
       case "pause":
         context.fillText("已暂停", rect.x + rect.width / 2, rect.y + 30);
-        this.drawActionLabels(["继续游戏", "重新开始", "返回主菜单"], rect);
+        this.drawActionLabels(["继续游戏", "重新开始", "返回主菜单"], modalLayout.buttons.map(({ rect: button }) => button));
         break;
       case "settlement":
-        this.drawSettlement(modal, rect);
+        this.drawSettlement(modal, modalLayout);
         break;
     }
     context.textAlign = "left";
@@ -351,11 +364,9 @@ export class UiRenderer {
 
   private drawUpgradeCard(
     card: UpgradeCard,
-    y: number,
-    modalRect: { readonly x: number; readonly width: number },
+    cardRect: UiRect,
   ): void {
     const context = this.context;
-    const cardRect = { x: modalRect.x + EDGE, y, width: modalRect.width - EDGE * 2, height: 70 };
     roundedRect(context, cardRect.x, cardRect.y, cardRect.width, cardRect.height, 8);
     const color = card.type === "weapon"
       ? WEAPON_COLORS[card.weaponId] ?? "#d7e5ff"
@@ -372,7 +383,7 @@ export class UiRenderer {
     context.fillStyle = "#aab8d2";
     context.font = "10px system-ui, sans-serif";
     const description = card.type === "weapon" ? this.weaponUpgradeDescription(card.weaponId) : buffDescription(card.buffId, card.rarity);
-    context.fillText(description, cardRect.x + 10, cardRect.y + 43);
+    drawWrappedText(context, description, cardRect.x + 10, cardRect.y + 48, cardRect.width - 20, 9, 3);
   }
 
   private weaponUpgradeDescription(weaponId: string): string {
@@ -383,12 +394,11 @@ export class UiRenderer {
       : `获得武器 · Lv.${initialLevel}`;
   }
 
-  private drawSkillCard(skillId: string, index: number, rect: { readonly x: number; readonly width: number; readonly y: number }): void {
+  private drawSkillCard(skillId: string, rect: UiRect): void {
     const definition = skills.skills.find((skill) => skill.id === skillId);
     if (!definition) return;
     const context = this.context;
-    const y = rect.y + 62 + index * 90;
-    roundedRect(context, rect.x + EDGE, y, rect.width - EDGE * 2, 82, 8);
+    roundedRect(context, rect.x, rect.y, rect.width, rect.height, 8);
     context.fillStyle = "rgba(28, 35, 57, 0.95)";
     context.fill();
     context.strokeStyle = SKILL_COLORS[skillId] ?? "#a9d8ff";
@@ -396,22 +406,31 @@ export class UiRenderer {
     context.textAlign = "left";
     context.fillStyle = SKILL_COLORS[skillId] ?? "#e4edff";
     context.font = "600 13px system-ui, sans-serif";
-    context.fillText(definition.name, rect.x + EDGE + 10, y + 20);
+    context.fillText(definition.name, rect.x + 10, rect.y + 20);
     context.fillStyle = "#bdc8dc";
     context.font = "10px system-ui, sans-serif";
     context.fillText(
       `持续 ${definition.durationSec}s · 冷却 ${this.lastSnapshot?.player.stats.activeSkillCooldownSec ?? skills.cooldown.baseSec}s`,
-      rect.x + EDGE + 10,
-      y + 41,
+      rect.x + 10,
+      rect.y + 41,
     );
-    context.fillText(SKILL_SUMMARIES[skillId]?.(this.lastSnapshot?.player.level ?? 1) ?? "", rect.x + EDGE + 10, y + 62);
+    drawWrappedText(
+      context,
+      SKILL_SUMMARIES[skillId]?.(this.lastSnapshot?.player.level ?? 1) ?? "",
+      rect.x + 10,
+      rect.y + 62,
+      rect.width - 20,
+      9,
+      4,
+    );
   }
 
-  private drawActionLabels(labels: readonly string[], rect: { readonly x: number; readonly y: number; readonly width: number }): void {
+  private drawActionLabels(labels: readonly string[], buttons: readonly UiRect[]): void {
     const context = this.context;
     labels.forEach((label, index) => {
-      const y = rect.y + 62 + index * 56;
-      roundedRect(context, rect.x + EDGE, y, rect.width - EDGE * 2, 48, 7);
+      const rect = buttons[index];
+      if (!rect) return;
+      roundedRect(context, rect.x, rect.y, rect.width, rect.height, 7);
       context.fillStyle = "rgba(31, 41, 68, 0.96)";
       context.fill();
       context.strokeStyle = "#7997c6";
@@ -419,62 +438,66 @@ export class UiRenderer {
       context.fillStyle = "#e9efff";
       context.font = "600 12px system-ui, sans-serif";
       context.textAlign = "center";
-      context.fillText(label, rect.x + rect.width / 2, y + 24);
+      context.fillText(label, rect.x + rect.width / 2, rect.y + rect.height / 2);
     });
   }
 
   private drawSettlement(
     modal: Extract<BattleModal, { type: "settlement" }>,
-    rect: { readonly x: number; readonly y: number; readonly width: number },
+    modalLayout: UiModalLayout,
   ): void {
     const context = this.context;
     const result = modal.result;
+    const rect = modalLayout.rect;
+    const leftWidth = rect.width * 0.42;
     context.fillStyle = result.outcome === "victory" ? "#ffe38a" : "#ff8197";
-    context.textAlign = "center";
+    context.textAlign = "left";
     context.font = "700 16px system-ui, sans-serif";
-    context.fillText(result.outcome === "victory" ? "胜利" : "本局结束", rect.x + rect.width / 2, rect.y + 30);
+    context.fillText(result.outcome === "victory" ? "胜利" : "本局结束", rect.x + EDGE, rect.y + 30);
     context.fillStyle = "#c8d4eb";
     context.font = "10px system-ui, sans-serif";
-    context.fillText(
-      `生存 ${formatTime(result.survivalSeconds)} · Lv.${result.finalLevel} · 击杀 ${result.killCount} · 金币 +${result.metaGoldEarned}`,
-      rect.x + rect.width / 2,
-      rect.y + 60,
-    );
+    context.fillText(`生存 ${formatTime(result.survivalSeconds)} · Lv.${result.finalLevel}`, rect.x + EDGE, rect.y + 64);
+    context.fillText(`击杀 ${result.killCount} · 本局金币 +${result.metaGoldEarned}`, rect.x + EDGE, rect.y + 84);
 
     const sourceRows = [
       ["武器总伤害", result.damageSharePct.weapon, "#7ce7ff"],
       ["圣御反伤", result.damageSharePct.reflection, "#ffe28a"],
       ["食人花", result.damageSharePct.plant, "#a6ff76"],
     ] as const;
-    let row = 0;
+    const rows: { readonly label: string; readonly share: number; readonly color: string }[] = [];
     for (const [label, share, color] of sourceRows) {
-      this.drawDamageRow(label, share, color, rect, rect.y + 88 + row * 22);
-      row += 1;
+      rows.push({ label, share, color });
     }
     for (const weapon of weapons.weapons) {
       const share = result.weaponDamageSharePct[weapon.id];
       if (share === undefined || share <= 0) continue;
-      this.drawDamageRow(weapon.name, share, WEAPON_COLORS[weapon.id] ?? "#bcd2f1", rect, rect.y + 88 + row * 22);
-      row += 1;
+      rows.push({ label: weapon.name, share, color: WEAPON_COLORS[weapon.id] ?? "#bcd2f1" });
     }
-    this.drawActionLabels(["再来一局", "返回主菜单"], { ...rect, y: rect.y + 232 });
+    rows.slice(0, 9).forEach((row, index) => {
+      const rowRect = modalLayout.damageRows?.[index];
+      if (rowRect) this.drawDamageRow(row.label, row.share, row.color, rowRect);
+    });
+    context.fillStyle = "#c8d4eb";
+    context.textAlign = "left";
+    context.font = "9px system-ui, sans-serif";
+    context.fillText("伤害占比", rect.x + leftWidth + EDGE, rect.y + 27);
+    this.drawActionLabels(["再来一局", "返回主菜单"], modalLayout.buttons.map(({ rect: button }) => button));
   }
 
   private drawDamageRow(
     label: string,
     share: number,
     color: string,
-    rect: { readonly x: number; readonly width: number },
-    y: number,
+    rect: UiRect,
   ): void {
     const context = this.context;
     context.textAlign = "left";
     context.fillStyle = "#cbd6e9";
     context.font = "9px system-ui, sans-serif";
-    context.fillText(label, rect.x + EDGE, y);
+    context.fillText(label, rect.x, rect.y + 7);
     context.textAlign = "right";
-    context.fillText(`${Math.round(share)}%`, rect.x + rect.width - EDGE, y);
-    drawBar(context, rect.x + EDGE, y + 7, rect.width - EDGE * 2, 4, share / 100, color, "rgba(34, 42, 61, 0.9)");
+    context.fillText(`${Math.round(share)}%`, rect.x + rect.width, rect.y + 7);
+    drawBar(context, rect.x, rect.y + 15, rect.width, 4, share / 100, color, "rgba(34, 42, 61, 0.9)");
   }
 
 }
@@ -527,6 +550,25 @@ function weaponShortName(weaponId: string): string {
     case "w_sword": return "巨剑";
     case "w_beam": return "射线";
     default: return "武器";
+  }
+}
+
+function drawWrappedText(
+  context: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  maxWidth: number,
+  fontSize: number,
+  maxLines: number,
+): void {
+  if (!text) return;
+  context.font = `${fontSize}px system-ui, sans-serif`;
+  const charactersPerLine = Math.max(1, Math.floor(maxWidth / fontSize));
+  const characters = Array.from(text);
+  for (let line = 0; line < maxLines && characters.length > 0; line += 1) {
+    const value = characters.splice(0, charactersPerLine).join("");
+    context.fillText(value, x, y + line * (fontSize + 3));
   }
 }
 

@@ -34,11 +34,11 @@ export function createSnapshot(overrides: Partial<BattleSnapshot> = {}): BattleS
 
 export function createViewport(): UiViewport {
   return {
-    width: 375,
-    height: 667,
+    width: 667,
+    height: 375,
     dpr: 2,
-    safeAreaTop: 24,
-    menuButtonRect: { x: 254, y: 8, width: 109, height: 32 },
+    safeAreaTop: 20,
+    menuButtonRect: { x: 550, y: 8, width: 105, height: 32 },
   };
 }
 

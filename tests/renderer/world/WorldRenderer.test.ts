@@ -16,8 +16,8 @@ describe("world renderer", () => {
       if (method === "rotate") rotations.push(Number(args[0]));
     });
     const renderer = new WorldRenderer(mainContext.context, {
-      viewportWidthPx: 375,
-      viewportHeightPx: 667,
+      viewportWidthPx: 667,
+      viewportHeightPx: 375,
       devicePixelRatio: 1,
       createOffscreenCanvas: createOffscreenCanvas(),
     });
@@ -37,8 +37,8 @@ describe("world renderer", () => {
     const mainContext = createMockContext();
     let offscreenCanvasCount = 0;
     const renderer = new WorldRenderer(mainContext.context, {
-      viewportWidthPx: 375,
-      viewportHeightPx: 667,
+      viewportWidthPx: 667,
+      viewportHeightPx: 375,
       devicePixelRatio: 3,
       createOffscreenCanvas: createOffscreenCanvas(() => {
         offscreenCanvasCount += 1;
@@ -75,8 +75,8 @@ describe("world renderer", () => {
       if (method === "fillText") countdownLabels.push(String(args[0]));
     });
     renderer = new WorldRenderer(mainContext.context, {
-      viewportWidthPx: 375,
-      viewportHeightPx: 667,
+      viewportWidthPx: 667,
+      viewportHeightPx: 375,
       devicePixelRatio: 1,
       createOffscreenCanvas: createOffscreenCanvas(),
     });
@@ -106,7 +106,12 @@ describe("world renderer", () => {
       enemies: [{
         id: "bomber-armed", kind: "normal", typeId: "bomber",
         position: { x: 1200, y: 1200 }, radiusPx: 16, currentHp: 95, maxHp: 95, healthMultiplier: 1,
-        selfDestruct: { state: "primed", secondsRemaining: 1, durationSeconds: 2, blastRadiusPx: 135 },
+        selfDestruct: {
+          state: "primed",
+          secondsRemaining: waves.simulation.selfDestruct.fuseSeconds / 2,
+          durationSeconds: waves.simulation.selfDestruct.fuseSeconds,
+          blastRadiusPx: waves.simulation.selfDestruct.blastRadiusPx,
+        },
       }],
     });
 
@@ -115,16 +120,16 @@ describe("world renderer", () => {
     expect(terrainGroupDraws).toBe(waves.simulation.arenaTerrainGroups.length);
     expect(terrainTileDraws).toBeGreaterThan(0);
     expect(countdownLabels).toContain("1.0");
-    expect(arcCenters).toContainEqual({ x: 207.5, y: 333.5 });
+    expect(arcCenters).toContainEqual({ x: 333.5, y: 187.5 });
     expect(mainContext.shadowBlurWrites).toBe(0);
   });
 
-  it("draws a filled sword sector using the configured 120-degree angle without shadowBlur", () => {
+  it("draws the opening sword sweep and sword-body paths without shadowBlur", () => {
     const calls: { method: string; args: readonly unknown[] }[] = [];
     const mainContext = createMockContext((method, args) => calls.push({ method, args }));
     const renderer = new WorldRenderer(mainContext.context, {
-      viewportWidthPx: 375,
-      viewportHeightPx: 667,
+      viewportWidthPx: 667,
+      viewportHeightPx: 375,
       devicePixelRatio: 1,
       createOffscreenCanvas: createOffscreenCanvas(),
     });
@@ -147,13 +152,13 @@ describe("world renderer", () => {
 
     renderer.render(snapshot, 1 / 60);
 
-    const origin = { x: 187.5, y: 333.5 };
+    const origin = { x: 333.5, y: 187.5 };
     const halfArc = sword.slashArcDeg! * Math.PI / 360;
     const sectorArc = calls.find(({ method, args }) =>
       method === "arc" && args[0] === origin.x && args[1] === origin.y &&
       args[2] === sword.size.basePx &&
       Math.abs(Number(args[3]) + halfArc) < Number.EPSILON * 16 &&
-      Math.abs(Number(args[4]) - halfArc) < Number.EPSILON * 16,
+      Math.abs(Number(args[4]) + halfArc) < Number.EPSILON * 16,
     );
     const sectorStartIndex = calls.findIndex(({ method, args }) =>
       method === "moveTo" && args[0] === origin.x && args[1] === origin.y,
@@ -162,22 +167,25 @@ describe("world renderer", () => {
 
     expect(sectorArc).toBeDefined();
     expect(sectorTail).toEqual(["moveTo", "arc", "closePath", "fill"]);
+    expect(calls).toContainEqual({ method: "lineTo", args: [sword.size.basePx, 0] });
+    expect(calls.some(({ method }) => method === "rotate")).toBe(true);
+    expect(calls.some(({ method }) => method === "fillRect")).toBe(true);
     expect(mainContext.shadowBlurWrites).toBe(0);
   });
 
   it("maps world positions to logical screen coordinates around the camera", () => {
-    expect(worldToScreen(110, 190, 100, 200, 375, 667)).toEqual({
-      x: 197.5,
-      y: 323.5,
+    expect(worldToScreen(110, 190, 100, 200, 667, 375)).toEqual({
+      x: 343.5,
+      y: 177.5,
     });
-    expect(worldToScreen(100, 200, 100, 200, 375, 667, { x: 4, y: -3 })).toEqual({
-      x: 191.5,
-      y: 330.5,
+    expect(worldToScreen(100, 200, 100, 200, 667, 375, { x: 4, y: -3 })).toEqual({
+      x: 337.5,
+      y: 184.5,
     });
-    expect(screenEdgePoint(1, 0, 375, 667)).toEqual({ x: 351, y: 333.5 });
-    expect(screenEdgePoint(0, -1, 375, 667)).toEqual({ x: 187.5, y: 24 });
-    expect(screenEdgePoint(0, -1, 375, 667, 72)).toEqual({ x: 187.5, y: 72 });
-    expect(screenEdgePoint(0, 0, 375, 667)).toBeUndefined();
+    expect(screenEdgePoint(1, 0, 667, 375)).toEqual({ x: 643, y: 187.5 });
+    expect(screenEdgePoint(0, -1, 667, 375)).toEqual({ x: 333.5, y: 24 });
+    expect(screenEdgePoint(0, -1, 667, 375, 72)).toEqual({ x: 333.5, y: 72 });
+    expect(screenEdgePoint(0, 0, 667, 375)).toBeUndefined();
 
     let transform: readonly unknown[] = [];
     const translations: (readonly unknown[])[] = [];
@@ -196,7 +204,7 @@ describe("world renderer", () => {
       createOffscreenCanvas: createOffscreenCanvas(),
     });
     renderer.render(createSnapshot(), 1 / 60);
-    expect(transform).toEqual([1.6, 0, 0, 1.6, 0, 0]);
+    expect(transform).toEqual([3.2, 0, 0, 3.2, 0, 0]);
     renderer.render(createSnapshot({
       task: {
         id: "t_zone",
@@ -210,8 +218,8 @@ describe("world renderer", () => {
         requiredProgress: 1,
       },
     }), 1 / 60);
-    expect(translations).toContainEqual([351, 375]);
-    renderer.resize(375, 667, 1, 72);
+    expect(translations).toContainEqual([163.5, 187.5]);
+    renderer.resize(667, 375, 1, 72);
     renderer.render(createSnapshot({
       task: {
         id: "t_zone",
@@ -226,7 +234,30 @@ describe("world renderer", () => {
       },
     }), 1 / 60);
     expect(transform).toEqual([1, 0, 0, 1, 0, 0]);
-    expect(translations).toContainEqual([187.5, 72]);
+    expect(translations).toContainEqual([333.5, 72]);
+  });
+
+  it("keeps a 375px logical height while widening the camera on an 844×390 screen", () => {
+    let backgroundRect: readonly unknown[] | undefined;
+    let transform: readonly unknown[] | undefined;
+    const mainContext = createMockContext((method, args) => {
+      if (method === "setTransform") transform = args;
+      if (method === "fillRect" && backgroundRect === undefined) backgroundRect = args;
+    });
+    const renderer = new WorldRenderer(mainContext.context, {
+      viewportWidthPx: 844,
+      viewportHeightPx: 390,
+      devicePixelRatio: 2,
+      createOffscreenCanvas: createOffscreenCanvas(),
+    });
+
+    renderer.render(createSnapshot(), 1 / 60);
+
+    expect(transform).toEqual([2.08, 0, 0, 2.08, 0, 0]);
+    expect(backgroundRect?.[0]).toBe(0);
+    expect(backgroundRect?.[1]).toBe(0);
+    expect(backgroundRect?.[2]).toBeCloseTo(844 / (390 / 375));
+    expect(backgroundRect?.[3]).toBe(375);
   });
 
   it("shakes only for player damage and large enemy deaths, and resets visual history", () => {
@@ -238,8 +269,8 @@ describe("world renderer", () => {
       if (args[0] === renderer.sprites.get("hit-flash")) flashes += 1;
     });
     const renderer = new WorldRenderer(main.context, {
-      viewportWidthPx: 375,
-      viewportHeightPx: 667,
+      viewportWidthPx: 667,
+      viewportHeightPx: 375,
       devicePixelRatio: 1,
       createOffscreenCanvas: createOffscreenCanvas(),
     });
@@ -279,8 +310,8 @@ describe("world renderer", () => {
   it("renders a dense battle snapshot without throwing or exceeding the frame budget", () => {
     const mainContext = createMockContext();
     const renderer = new WorldRenderer(mainContext.context, {
-      viewportWidthPx: 375,
-      viewportHeightPx: 667,
+      viewportWidthPx: 667,
+      viewportHeightPx: 375,
       devicePixelRatio: 2,
       createOffscreenCanvas: createOffscreenCanvas(),
     });
@@ -428,8 +459,8 @@ describe("world renderer", () => {
 
   it("reuses pooled damage text objects across snapshots", () => {
     const renderer = new WorldRenderer(createMockContext().context, {
-      viewportWidthPx: 375,
-      viewportHeightPx: 667,
+      viewportWidthPx: 667,
+      viewportHeightPx: 375,
       devicePixelRatio: 1,
       createOffscreenCanvas: createOffscreenCanvas(),
     });

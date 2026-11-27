@@ -54,6 +54,7 @@ export interface SelfDestructEnemyConfig {
   enemyBaseDamage: number;
   bossDamagePct: number;
   playerMaxHpDamagePct: number;
+  playerMinTrueDamagePctOfMaxHp: number;
   explosionVisualDurationSec: number;
   primedMoveSpeedMultiplier: number;
   countdownFontPx: number;
@@ -388,6 +389,25 @@ export interface WeaponDefinition {
     innerBladeAlphaPct: number;
     innerBladeRadiusRatio: number;
     innerBladeWidthRatio: number;
+    sweepDurationRatio: number;
+    bladeStartRatio: number;
+    bladeWidthRatio: number;
+    bladeTipWidthRatio: number;
+    bladeSpineWidthRatio: number;
+    guardWidthRatio: number;
+    guardThicknessRatio: number;
+    handleLengthRatio: number;
+    handleWidthRatio: number;
+    pommelRadiusRatio: number;
+    bladeColor: string;
+    bladeEdgeColor: string;
+    bladeSpineColor: string;
+    guardColor: string;
+    handleColor: string;
+    pommelColor: string;
+    trailColor: string;
+    trailAlphaPct: number;
+    trailMaximumWidthRatio: number;
   };
   size: {
     kind: string;
@@ -432,6 +452,7 @@ export interface BuffsConfig {
     weaponWeightPct: number;
     buffWeightPct: number;
     weaponWeightBonusAtMaxLuckPct: number;
+    ownedWeaponWeightMultiplier: number;
     offerChoiceCount: number;
     maxWeaponCardsPerOffer: number;
     weaponGuaranteedByPlayerLevel: number;
@@ -478,6 +499,7 @@ export interface SkillDefinition {
     critDamage: number;
     moveSpeed: number;
   };
+  lifestealPct?: number;
   bounds?: {
     attackSpeedBonusCapPct: number;
     attackSpeedOverflowDestination: string;

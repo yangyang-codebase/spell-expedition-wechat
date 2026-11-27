@@ -9,6 +9,12 @@ import type {
   IPlatformAdapter,
   ScreenInfo,
 } from "../platform/IPlatformAdapter";
+import {
+  ComplianceInputController,
+  ComplianceRenderer,
+  ComplianceState,
+  type ComplianceLayout,
+} from "../renderer/compliance";
 import { MetaInputController, MetaRenderer, type MetaAction, type MetaLayout, type MetaView } from "../renderer/meta";
 import { UiInputController } from "../renderer/ui/UiInputController";
 import type { UiLayout, UiPoint, UiViewport } from "../renderer/ui/UiLayout";
@@ -28,6 +34,9 @@ export class GameController {
   private readonly worldRenderer: WorldRenderer;
   private readonly uiRenderer: UiRenderer;
   private readonly metaRenderer: MetaRenderer;
+  private readonly complianceState: ComplianceState;
+  private readonly complianceRenderer: ComplianceRenderer;
+  private readonly complianceInput = new ComplianceInputController();
   private readonly meta: MetaProgression;
   private readonly metaInput = new MetaInputController();
   private readonly audio: AudioSynthesizer;
@@ -57,6 +66,7 @@ export class GameController {
     this.fixedSeed = options.seed;
     this.screenInfo = platform.getScreenInfo();
     this.meta = new MetaProgression(new PlatformSaveStorage(platform));
+    this.complianceState = new ComplianceState(platform);
     this.audio = new AudioSynthesizer(() => platform.createAudioContext());
     this.battle = this.createBattle();
     this.latestSnapshot = this.battle.getSnapshot();
@@ -70,12 +80,17 @@ export class GameController {
     const viewport = toUiViewport(this.screenInfo);
     this.uiRenderer = new UiRenderer(context, viewport);
     this.metaRenderer = new MetaRenderer(context, viewport);
+    this.complianceRenderer = new ComplianceRenderer(context, viewport);
     this.syncInputLayout(this.latestSnapshot);
     this.syncMetaLayout();
+    this.syncComplianceLayout();
 
     this.unsubscribePointer = platform.onPointerEvent((event) => {
+      if (this.hidden) return;
       if (event.type === "down") this.audio.unlock(this.meta.save.settings.sfx);
-      if (this.view === "menu" || this.view === "talents") {
+      if (this.complianceState.panel) {
+        this.handleComplianceAction(this.complianceInput.handle(event));
+      } else if (this.view === "menu" || this.view === "talents") {
         this.handleMetaAction(this.metaInput.handle(event));
       } else {
         this.handleAction(this.uiInput.handle(event));
@@ -109,6 +124,15 @@ export class GameController {
 
   get saveData() {
     return this.meta.save;
+  }
+
+  get compliancePanel(): string | undefined {
+    return this.complianceState.panel;
+  }
+
+  get complianceLayout(): ComplianceLayout | undefined {
+    const panel = this.complianceState.panel;
+    return panel ? this.complianceRenderer.getLayout(panel) : undefined;
   }
 
   get movement(): UiPoint {
@@ -149,6 +173,7 @@ export class GameController {
     if (this.view === "menu" || this.view === "talents") {
       this.syncMetaLayout();
       this.metaRenderer.render(this.view, this.meta.save);
+      if (this.complianceState.panel) this.complianceRenderer.render(this.complianceState.panel);
       this.animationFrameId = this.platform.requestAnimationFrame(this.renderFrame);
       return;
     }
@@ -176,14 +201,11 @@ export class GameController {
     this.observeBattleEffects(beforeAdvance, snapshot);
     this.recordSettlement(snapshot);
     const layout = this.syncInputLayout(snapshot);
-    const taskBottom = layout.task
-      ? layout.task.y + layout.task.height
-      : layout.hud.y + layout.hud.height;
     this.worldRenderer.resize(
       this.screenInfo.width,
       this.screenInfo.height,
       this.screenInfo.dpr,
-      taskBottom,
+      layout.topInset,
     );
     this.worldRenderer.render(snapshot, Math.max(0, this.battle.elapsed - elapsedBeforeAdvance));
     this.uiRenderer.render(snapshot, this.uiInput, { killCount: snapshot.killCount ?? 0 });
@@ -202,7 +224,11 @@ export class GameController {
       const viewport = toUiViewport(next);
       this.uiRenderer.resize(viewport);
       this.metaRenderer.resize(viewport);
-      this.battle.setViewportHeight(logicalHeight(next));
+      this.complianceRenderer.resize(viewport);
+      const logicalViewport = toLogicalViewport(next);
+      this.battle.setViewportSize(logicalViewport.width, logicalViewport.height);
+      this.syncMetaLayout();
+      this.syncComplianceLayout();
     }
   }
 
@@ -217,6 +243,13 @@ export class GameController {
       this.view === "talents" ? "talents" : "menu",
       this.meta.save,
     ));
+  }
+
+  private syncComplianceLayout(): void {
+    const panel = this.complianceState.panel;
+    this.complianceInput.setLayout(panel
+      ? this.complianceRenderer.getLayout(panel)
+      : undefined);
   }
 
   private handleAction(action: ReturnType<UiInputController["handle"]>): void {
@@ -277,6 +310,16 @@ export class GameController {
         this.uiInput.reset();
         this.syncMetaLayout();
         break;
+      case "open_age_rating":
+        this.complianceState.openAgeRating();
+        this.metaInput.reset();
+        this.syncComplianceLayout();
+        break;
+      case "open_privacy":
+        this.complianceState.openPrivacy();
+        this.metaInput.reset();
+        this.syncComplianceLayout();
+        break;
       case "return_menu":
         this.view = "menu";
         this.metaInput.reset();
@@ -301,8 +344,17 @@ export class GameController {
     }
   }
 
+  private handleComplianceAction(action: "acknowledge_privacy" | "close_compliance" | undefined): void {
+    if (!action) return;
+    this.audio.play("click", this.meta.save.settings.sfx);
+    if (action === "acknowledge_privacy") this.complianceState.acknowledgePrivacy();
+    else this.complianceState.closeAgeRating();
+    this.syncComplianceLayout();
+  }
+
   private handleDebugInput(event: DebugInputEvent): void {
     if (this.view !== "battle" || this.hidden) return;
+    this.audio.unlock(this.meta.save.settings.sfx);
     if (event.type === "movement") {
       this.keyboardMovement = { x: event.x, y: event.y };
       return;
@@ -329,6 +381,8 @@ export class GameController {
     this.keyboardMovement = ZERO_MOVEMENT;
     this.uiInput.reset();
     this.metaInput.reset();
+    this.complianceInput.reset();
+    this.audio.suspend();
     if (this.view === "battle" && this.battle.currentOutcome === "running") this.battle.pause();
     this.latestSnapshot = this.battle.getSnapshot();
   }
@@ -344,7 +398,8 @@ export class GameController {
       talentLevels: this.meta.save.talents,
     });
     this.activeRunId = this.nextRunId++;
-    battle.setViewportHeight(logicalHeight(this.screenInfo));
+    const logicalViewport = toLogicalViewport(this.screenInfo);
+    battle.setViewportSize(logicalViewport.width, logicalViewport.height);
     return battle;
   }
 
@@ -359,6 +414,8 @@ export class GameController {
     this.keyboardMovement = ZERO_MOVEMENT;
     this.previousFrameTimestamp = undefined;
     this.syncInputLayout(this.latestSnapshot);
+    this.syncMetaLayout();
+    this.syncComplianceLayout();
   }
 
   private returnToMenu(): void {
@@ -415,8 +472,12 @@ export class GameController {
   }
 }
 
-function logicalHeight(screen: ScreenInfo): number {
-  return screen.height * waves.simulation.viewportWidthPx / screen.width;
+function toLogicalViewport(screen: ScreenInfo): { readonly width: number; readonly height: number } {
+  const scale = screen.height / waves.simulation.viewportHeightPx;
+  return {
+    width: screen.width / scale,
+    height: waves.simulation.viewportHeightPx,
+  };
 }
 
 function toUiViewport(screen: ScreenInfo): UiViewport {

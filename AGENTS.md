@@ -2,7 +2,7 @@
 
 ## 项目
 
-一句话：使用 TypeScript、原生 HTML5 Canvas 2D 和 Vite 开发的单机微信竖屏小游戏，无服务器、无内购和广告。
+一句话：使用 TypeScript、原生 HTML5 Canvas 2D 和 Vite 开发的单机微信横屏小游戏，无服务器、无内购和广告。
 
 开始任务前，阅读本任务涉及的文档和现有文件。项目定稿如下：
 
@@ -14,12 +14,13 @@
 | `docs/4-进度.md` | 当前阶段、任务清单和完成状态 |
 | `docs/5-项目结构.md` | 已存在且有长期作用的文件和目录 |
 | `docs/6-数值配置规格.md` | 游戏数值与配置表的唯一真相源 |
+| `docs/7-微信真机验收清单.md` | EP11 微信开发者工具与真机验收步骤 |
 
 ## 技术栈、目录与命令
 
 - 技术栈以 `docs/2-开发说明.md` 为准：TypeScript、原生 HTML5 Canvas 2D、Vite、微信小游戏开发者工具。系统默认字体，不依赖服务端或服务端数据库。游戏配置计划使用 JSON，本地进度使用单 Key 结构化 JSON 存档。
 - 数值与配置表以 `docs/6-数值配置规格.md` 为唯一真相源。业务代码不得硬编码该文档中的数值或新增魔法数字；应从配置读取。若需要的数值或规则未在该文档定义，先停下并向用户确认。
-- 当前已建立 `docs/`、`src/`、`src/config/`、`src/platform/`、`src/platform/storage/`、`src/platform/audio/`、`src/shell/`、`src/game/`、`src/core/engine/`、`src/core/stats/`、`src/core/skills/`、`src/core/weapons/`、`src/core/progression/`、`src/core/battle/`、`src/core/meta/`、`src/renderer/world/`、`src/renderer/ui/`、`src/renderer/meta/`、`tests/core/`、`tests/core/engine/`、`tests/core/skills/`、`tests/core/progression/`、`tests/core/battle/`、`tests/core/meta/`、`tests/renderer/world/`、`tests/renderer/ui/`、`tests/renderer/meta/`、`tests/platform/`、`tests/game/`、`scripts/` 和 `wx/`。
+- 当前已建立 `docs/`、`src/`、`src/config/`、`src/platform/`、`src/platform/storage/`、`src/platform/audio/`、`src/shell/`、`src/game/`、`src/core/engine/`、`src/core/stats/`、`src/core/skills/`、`src/core/weapons/`、`src/core/progression/`、`src/core/battle/`、`src/core/meta/`、`src/renderer/world/`、`src/renderer/ui/`、`src/renderer/meta/`、`src/renderer/compliance/`、`tests/core/`、`tests/core/engine/`、`tests/core/skills/`、`tests/core/progression/`、`tests/core/battle/`、`tests/core/meta/`、`tests/renderer/world/`、`tests/renderer/ui/`、`tests/renderer/meta/`、`tests/platform/`、`tests/game/`、`scripts/` 和 `wx/`。
 - 已验证命令：安装使用 `npm install`；本地开发使用 `npm run dev`；严格类型检查使用 `npm run typecheck`；测试使用 `npm test`；浏览器生产构建使用 `npm run build`；微信小游戏构建使用 `npm run build:wx` 或直接运行 `node scripts/build-wx.mjs`。
 - 当前主机的默认 PATH 没有 `npm` 命令。本轮使用临时启动器调用 npm CLI 12.2.3 完成上述验证；在普通终端运行前，须先确保 npm CLI 可用。
 - 后端与服务端数据库均不需要。不得因此自行添加服务端、网络请求或数据库。

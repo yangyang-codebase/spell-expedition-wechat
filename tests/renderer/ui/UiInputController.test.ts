@@ -17,8 +17,8 @@ describe("UI input controller", () => {
     const controller = new UiInputController();
     const layout = calculateUiLayout(createViewport(), snapshot);
     controller.setLayout(layout);
-    controller.handle({ type: "down", pointerId: 1, x: 100, y: 500 });
-    controller.handle({ type: "move", pointerId: 1, x: 150, y: 500 });
+    controller.handle({ type: "down", pointerId: 1, x: 100, y: 250 });
+    controller.handle({ type: "move", pointerId: 1, x: 150, y: 250 });
     expect(controller.movement.x).toBeCloseTo(1);
 
     const skill = layout.skills[0]!;
@@ -35,7 +35,7 @@ describe("UI input controller", () => {
       y: skill.center.y * layout.scale,
     })).toEqual({ type: "activate_skill", skillId: "s_holy" });
     expect(controller.movement.x).toBeCloseTo(1);
-    controller.handle({ type: "up", pointerId: 1, x: 150, y: 500 });
+    controller.handle({ type: "up", pointerId: 1, x: 150, y: 250 });
     expect(controller.movement).toEqual({ x: 0, y: 0 });
   });
 
@@ -72,7 +72,7 @@ describe("UI input controller", () => {
       x: (button.rect.x + button.rect.width / 2) * pause.scale,
       y: (button.rect.y + button.rect.height / 2) * pause.scale,
     };
-    controller.handle({ type: "down", pointerId: 2, x: 80, y: 500 });
+    controller.handle({ type: "down", pointerId: 2, x: 80, y: 250 });
     controller.handle({ type: "down", pointerId: 3, ...resumePoint });
     expect(controller.joystick).toBeUndefined();
     expect(controller.handle({ type: "up", pointerId: 3, ...resumePoint }))
@@ -88,6 +88,44 @@ describe("UI input controller", () => {
     expect(Math.hypot(controller.movement.x, controller.movement.y)).toBeLessThanOrEqual(1);
     controller.handle({ type: "cancel", pointerId: 10, x: 200, y: 500 });
     expect(controller.joystick).toBeUndefined();
+  });
+
+  it("keeps left-stick movement and lower-right skills isolated at both landscape sizes", () => {
+    for (const viewport of [
+      createViewport(),
+      {
+        ...createViewport(),
+        width: 844,
+        height: 390,
+        menuButtonRect: { x: 736, y: 12, width: 96, height: 32 },
+      },
+    ]) {
+      const snapshot = createSnapshot({
+        player: {
+          ...createSnapshot().player,
+          skills: [
+            { skillId: "s_holy", phase: "ready", durationRemainingSec: 0, cooldownRemainingSec: 0, reflectionLayers: 0 },
+            { skillId: "s_life", phase: "ready", durationRemainingSec: 0, cooldownRemainingSec: 0, reflectionLayers: 0 },
+          ],
+        },
+      });
+      const controller = new UiInputController();
+      const layout = calculateUiLayout(viewport, snapshot);
+      controller.setLayout(layout);
+      const joystickPoint = { x: layout.width * layout.scale * 0.2, y: 250 * layout.scale };
+      controller.handle({ type: "down", pointerId: 1, ...joystickPoint });
+      controller.handle({ type: "move", pointerId: 1, x: joystickPoint.x + 30 * layout.scale, y: joystickPoint.y });
+      expect(controller.movement.x).toBeGreaterThan(0);
+
+      const skill = layout.skills[0]!;
+      const skillPoint = { x: skill.center.x * layout.scale, y: skill.center.y * layout.scale };
+      controller.handle({ type: "down", pointerId: 2, ...skillPoint });
+      expect(controller.handle({ type: "up", pointerId: 2, ...skillPoint }))
+        .toEqual({ type: "activate_skill", skillId: "s_holy" });
+      expect(controller.movement.x).toBeGreaterThan(0);
+      controller.handle({ type: "up", pointerId: 1, x: joystickPoint.x + 30 * layout.scale, y: joystickPoint.y });
+      expect(controller.movement).toEqual({ x: 0, y: 0 });
+    }
   });
 
   it("routes skill selection and pause panel buttons as distinct action intents", () => {
