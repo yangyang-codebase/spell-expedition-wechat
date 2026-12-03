@@ -85,17 +85,17 @@
       }
     ],
     "monsterHealthGrowth": {
-      "linearPerMinute": 0.4,
-      "quadraticPerMinuteSquared": 0.18,
-      "maximumMultiplier": 12
+      "linearPerMinute": 0.28,
+      "quadraticPerMinuteSquared": 0.16,
+      "maximumMultiplier": 26
     },
     "monsterDamageGrowth": {
-      "linearPerMinute": 0.12,
-      "maximumMultiplier": 1.9
+      "linearPerMinute": 0.07,
+      "maximumMultiplier": 1.8
     },
     "monsterMoveSpeedGrowth": {
-      "linearPerMinute": 0.06,
-      "maximumMultiplier": 1.45
+      "linearPerMinute": 0.04,
+      "maximumMultiplier": 1.5
     },
     "arenaObstacles": [
       {
@@ -346,10 +346,10 @@
       "blastRadiusPx": 81,
       "enemyBaseDamage": 120,
       "bossDamagePct": 20,
-      "playerMaxHpDamagePct": 25,
+      "playerMaxHpDamagePct": 50,
       "explosionVisualDurationSec": 0.42,
       "primedMoveSpeedMultiplier": 1.2,
-      "playerMinTrueDamagePctOfMaxHp": 22,
+      "playerMinTrueDamagePctOfMaxHp": 44,
       "countdownFontPx": 15,
       "warningFillAlphaPct": 22,
       "warningRingWidthPx": 3,
@@ -559,7 +559,7 @@
       "kind": "normal",
       "health": 130,
       "moveSpeedPxPerSec": 52,
-      "collisionDamage": 10,
+      "collisionDamage": 20,
       "attackIntervalSec": 1.5,
       "attackRangePx": 26,
       "radiusPx": 14,
@@ -571,7 +571,7 @@
       "kind": "normal",
       "health": 100,
       "moveSpeedPxPerSec": 92,
-      "collisionDamage": 10,
+      "collisionDamage": 20,
       "attackIntervalSec": 1.2,
       "attackRangePx": 24,
       "radiusPx": 11,
@@ -583,7 +583,7 @@
       "kind": "normal",
       "health": 145,
       "moveSpeedPxPerSec": 38,
-      "collisionDamage": 14,
+      "collisionDamage": 28,
       "attackIntervalSec": 3.2,
       "attackRangePx": 230,
       "projectileSpeedPxPerSec": 210,
@@ -596,7 +596,7 @@
       "kind": "normal",
       "health": 360,
       "moveSpeedPxPerSec": 32,
-      "collisionDamage": 18,
+      "collisionDamage": 36,
       "attackIntervalSec": 1.8,
       "attackRangePx": 32,
       "radiusPx": 20,
@@ -608,7 +608,7 @@
       "kind": "elite",
       "health": 1450,
       "moveSpeedPxPerSec": 42,
-      "collisionDamage": 24,
+      "collisionDamage": 48,
       "attackIntervalSec": 2.4,
       "attackRangePx": 34,
       "radiusPx": 24,
@@ -621,7 +621,7 @@
       "kind": "normal",
       "health": 95,
       "moveSpeedPxPerSec": 72,
-      "collisionDamage": 12,
+      "collisionDamage": 24,
       "attackIntervalSec": 2,
       "attackRangePx": 24,
       "radiusPx": 16,
@@ -632,9 +632,9 @@
   ],
   "boss": {
     "id": "final_boss",
-    "health": 200000,
-    "moveSpeedPxPerSec": 28,
-    "collisionDamage": 34,
+    "health": 900000,
+    "moveSpeedPxPerSec": 34,
+    "collisionDamage": 68,
     "attackIntervalSec": 1.4,
     "attackRangePx": 54,
     "radiusPx": 44,
@@ -642,7 +642,7 @@
     "goldDrop": 30,
     "spawnDistanceFromPlayerPx": 300,
     "redAreaAttack": {
-      "damage": 65,
+      "damage": 120,
       "radiusPx": 142,
       "warningDurationSec": 1.4,
       "intervalSec": 5.2
@@ -659,7 +659,7 @@
         "volleyRotationRatio": 0.5,
         "projectileSpeedPxPerSec": 170,
         "rangePx": 560,
-        "damage": 22
+        "damage": 41
       },
       "charge": {
         "firstDelaySec": 4,
@@ -667,7 +667,89 @@
         "windupSec": 1.1,
         "distancePx": 520,
         "speedPxPerSec": 640,
-        "damage": 45
+        "damage": 83
+      }
+    },
+    "skills": {
+      "globalCooldownSec": { "phaseOne": 1.8, "phaseTwo": 1.3 },
+      "maxActiveHazards": 16,
+      "cueMinIntervalSec": 0.18,
+      "fissure": {
+        "intervalSec": 9.5,
+        "warningSec": 1.3,
+        "crossRotationDeg": 0,
+        "lengthPx": 520,
+        "widthPx": 44,
+        "directionAnglesDeg": [0, 90, 180, 270],
+        "damage": 110,
+        "followupDelaySec": 0.9,
+        "followupWarningSec": 0.9,
+        "followupRotationDeg": 45
+      },
+      "meteor": {
+        "intervalSec": 11.5,
+        "count": 3,
+        "launchIntervalSec": 0.45,
+        "warningSec": 1,
+        "radiusPx": 74,
+        "damage": 95,
+        "poolDurationSec": 4.5,
+        "poolTickSec": 0.5,
+        "poolDamage": 18
+      },
+      "collapse": {
+        "intervalSec": 13.5,
+        "warningSec": 1.6,
+        "pullSpeedPxPerSec": 95,
+        "radiusPx": 165,
+        "safeRadiusPx": 340,
+        "damage": 150
+      },
+      "audio": {
+        "fissureFrequencyHz": 92,
+        "fissureDurationSec": 0.3,
+        "meteorFrequencyHz": 208,
+        "meteorDurationSec": 0.19,
+        "collapseLowFrequencyHz": 74,
+        "collapseHighFrequencyHz": 52,
+        "collapseLowDurationSec": 0.34,
+        "collapseHighDurationSec": 0.24
+      },
+      "visuals": {
+        "impactDurationSec": 0.36,
+        "warningAlpha": 0.18,
+        "impactAlpha": 0.82,
+        "poolAlpha": 0.58,
+        "fissureCoreAlpha": 0.9,
+        "meteorOutlineAlpha": 0.9,
+        "lavaPoolOutlineAlpha": 0.92,
+        "collapseBoundaryAlpha": 0.88,
+        "impactFadeRatio": 0.35,
+        "meteorDropHeightPx": 260,
+        "meteorSpriteRadiusPx": 12,
+        "meteorTailLengthPx": 64,
+        "lineWidthPx": 2,
+        "runeCount": 12,
+        "impactParticleCount": 10,
+        "fissureWarningAlphaBase": 0.5,
+        "fissureWarningAlphaGain": 0.45,
+        "fissureCoreRadiusRatio": 1,
+        "meteorWarningAlphaGain": 0.25,
+        "meteorWarningRingMinRatio": 0.55,
+        "meteorWarningRingProgressRatio": 0.4,
+        "meteorImpactRingMinRatio": 0.9,
+        "lavaPoolInnerRingRatio": 0.78,
+        "collapseWarningAlphaBase": 0.42,
+        "collapseWarningAlphaGain": 0.4,
+        "particleSpeedMinimumPxPerSec": 45,
+        "particleSpeedMaximumPxPerSec": 120,
+        "particleLifeMinimumSec": 0.2,
+        "particleLifeMaximumSec": 0.45,
+        "particleSizeMinimumPx": 3,
+        "particleSizeMaximumPx": 6,
+        "particleGravityPxPerSecSquared": 38,
+        "particleDragPct": 18,
+        "particleSpawnRadiusPct": 18
       }
     },
     "damageReductionPct": 15,
@@ -686,7 +768,7 @@
     {
       "id": "early_growth",
       "startSec": 0,
-      "endSec": 150,
+      "endSec": 225,
       "enemySpawnIntervalSec": 3.2,
       "enemyTypeIds": [
         "stalker",
@@ -705,9 +787,9 @@
     },
     {
       "id": "mid_build",
-      "startSec": 150,
-      "endSec": 330,
-      "enemySpawnIntervalSec": 1.8,
+      "startSec": 225,
+      "endSec": 495,
+      "enemySpawnIntervalSec": 1.9,
       "enemyDensityMultiplier": 1.5,
       "enemyTypeIds": [
         "stalker",
@@ -725,7 +807,7 @@
         "ranged_projectile_enemies"
       ],
       "eliteSpawnIntervalSec": 60,
-      "eliteFirstSpawnSec": 210,
+      "eliteFirstSpawnSec": 285,
       "eliteSpawnCount": 1,
       "eliteGuaranteedDropChoice": [
         "experience_magnet",
@@ -735,8 +817,8 @@
     },
     {
       "id": "late_swarm",
-      "startSec": 330,
-      "endSec": 450,
+      "startSec": 495,
+      "endSec": 675,
       "enemySpawnIntervalSec": 1.4,
       "enemyDensityMultiplier": 1.5,
       "enemyTypeIds": [
@@ -759,7 +841,7 @@
         "double_elite_waves"
       ],
       "eliteSpawnIntervalSec": 60,
-      "eliteFirstSpawnSec": 330,
+      "eliteFirstSpawnSec": 495,
       "eliteSpawnCount": 2,
       "eliteGuaranteedDropChoice": [
         "experience_magnet",
@@ -769,9 +851,9 @@
     },
     {
       "id": "boss_fight",
-      "startSec": 450,
+      "startSec": 675,
       "enemyTypeIds": [],
-      "finalBossSpawnSec": 450,
+      "finalBossSpawnSec": 675,
       "bossAttackWarning": "visible_red_area_marker",
       "bossWaves": {
         "firstDelaySec": 20,

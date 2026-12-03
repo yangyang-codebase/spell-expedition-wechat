@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { game as gameConfig } from "../../src/config";
+import { game as gameConfig, waves } from "../../src/config";
 import { GameController } from "../../src/game";
 import { createRenderContext, FakePlatformAdapter } from "./testSupport";
 
@@ -69,6 +69,49 @@ describe("GameController resilience", () => {
     internals.observeBattleEffects(snapshot, hurt);
     expect(hitCount()).toBe(3);
     expect(vibrate).toHaveBeenCalledTimes(2);
+    controller.destroy();
+  });
+
+  it("plays the configured new Boss warning cues and impact cue through GameController", () => {
+    const platform = new FakePlatformAdapter(createRenderContext().context);
+    const controller = new GameController(platform, { seed: 34 });
+    const audio = (controller as unknown as { audio: { play: (cue: string, enabled: boolean) => void } }).audio;
+    const play = vi.spyOn(audio, "play");
+    const internals = controller as unknown as {
+      lastFrameTimestampMs: number;
+      observeBattleEffects(previous: unknown, current: unknown): void;
+    };
+    const base = controller.snapshot;
+    const kindByCue = [
+      ["boss_fissure", "fissure"],
+      ["boss_meteor", "meteor"],
+      ["boss_collapse", "collapse"],
+    ] as const;
+    let timestamp = 1000;
+    for (const [cue, kind] of kindByCue) {
+      internals.lastFrameTimestampMs = timestamp;
+      const hazard = {
+        id: `audio-${kind}`, sourceId: "boss", kind,
+        phase: "warning" as const, position: { x: 0, y: 0 },
+        radiusPx: 1, rotationDeg: 0, secondsRemaining: 1, durationSeconds: 1,
+      };
+      internals.observeBattleEffects(
+        { ...base, bossHazards: [] },
+        { ...base, bossHazards: [hazard] },
+      );
+      timestamp += waves.boss.skills.cueMinIntervalSec * 1000;
+      expect(play).toHaveBeenLastCalledWith(cue, true);
+    }
+    const impact = {
+      id: "audio-impact", sourceId: "boss", kind: "meteor" as const,
+      phase: "impact" as const, position: { x: 0, y: 0 },
+      radiusPx: 1, rotationDeg: 0, secondsRemaining: 0.2, durationSeconds: 0.36,
+    };
+    internals.observeBattleEffects(
+      { ...base, bossHazards: [{ ...impact, phase: "warning" as const }] },
+      { ...base, bossHazards: [impact] },
+    );
+    expect(play).toHaveBeenLastCalledWith("explosion", true);
     controller.destroy();
   });
 });

@@ -84,6 +84,7 @@ export class GameController {
   private lastFrameTimestampMs = Number.NEGATIVE_INFINITY;
   private lastHitCueAtMs = Number.NEGATIVE_INFINITY;
   private lastVibrationAtMs = Number.NEGATIVE_INFINITY;
+  private lastBossSkillCueAtMs = Number.NEGATIVE_INFINITY;
   private consecutiveFrameErrors = 0;
   private loggedFrameErrors = 0;
   private settingsState: MetaSettingsState = {};
@@ -691,6 +692,21 @@ export class GameController {
     }
     if (currentBoss?.charge?.state === "windup" && previousBoss?.charge === undefined) {
       this.audio.play("boss_warning", settings.sfx);
+    }
+
+    const previousHazards = new Map((previous.bossHazards ?? []).map((hazard) => [hazard.id, hazard]));
+    for (const hazard of current.bossHazards ?? []) {
+      const prior = previousHazards.get(hazard.id);
+      if (!prior && hazard.phase === "warning") {
+        const minimumIntervalMs = waves.boss.skills.cueMinIntervalSec * 1000;
+        if (this.lastFrameTimestampMs - this.lastBossSkillCueAtMs < minimumIntervalMs) continue;
+        this.lastBossSkillCueAtMs = this.lastFrameTimestampMs;
+        const cue = hazard.kind === "fissure" ? "boss_fissure"
+          : hazard.kind === "meteor" ? "boss_meteor" : "boss_collapse";
+        this.audio.play(cue, settings.sfx);
+      } else if (prior?.phase === "warning" && hazard.phase === "impact") {
+        this.audio.play("explosion", settings.sfx);
+      }
     }
 
     const previousAttackIds = new Set(previous.attacks.map(({ id }) => id));

@@ -39,13 +39,20 @@ export class ExperienceProgression {
     if (!Number.isSafeInteger(level) || level < 1) {
       throw new RangeError("level must be a positive integer");
     }
-    const formula = game.nextLevelExperience;
+    const curve = game.nextLevelExperience;
+    const formula = curve.segments.find(({ minLevel, maxLevel }) =>
+      level >= minLevel && (maxLevel === undefined || level <= maxLevel),
+    );
+    if (!formula) {
+      throw new RangeError(`No experience curve segment is configured for level ${level}`);
+    }
+    const relativeLevel = level - formula.levelOffset;
     const experience =
       formula.constant +
-      formula.levelLinear * level +
-      formula.levelQuadratic * level * level;
-    if (formula.rounding !== "floor") {
-      throw new Error(`Unsupported experience rounding mode: ${formula.rounding}`);
+      formula.levelLinear * relativeLevel +
+      formula.levelQuadratic * relativeLevel * relativeLevel;
+    if (curve.rounding !== "floor") {
+      throw new Error(`Unsupported experience rounding mode: ${curve.rounding}`);
     }
     return Math.floor(experience);
   }

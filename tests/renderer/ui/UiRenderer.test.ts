@@ -42,9 +42,9 @@ describe("UI renderer", () => {
     renderer.render(createSnapshot({ elapsedSeconds: game.finalBossSpawnSec + 1 }), input);
 
     expect(labels).toContain("Boss 0:30");
-    expect(labels).toContain("生存 7:00");
+    expect(labels).toContain("生存 10:45");
     expect(labels).toContain("BOSS 战");
-    expect(labels).toContain("生存 7:31");
+    expect(labels).toContain("生存 11:16");
   });
 
   it("shows configured Demon lifesteal in the skill choice summary", () => {

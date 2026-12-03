@@ -19,6 +19,7 @@ import type { Vector2, WeaponCast } from "../weapons/WeaponCombatSystem";
 import type {
   BattleAttackSnapshot,
   BattleBossStateSnapshot,
+  BattleBossHazardSnapshot,
   BattleDamageTextSource,
   BattleDamageSource,
   BattleDamageTextSnapshot,
@@ -66,6 +67,13 @@ interface EnemyEntity {
   warningRemaining: number;
   warningX: number;
   warningY: number;
+  bossGlobalCooldown: number;
+  fissureCooldown: number;
+  fissureFollowupRemaining: number;
+  meteorCooldown: number;
+  meteorShotsRemaining: number;
+  meteorLaunchCooldown: number;
+  collapseCooldown: number;
   bossSpawnTime: number;
   canSelfDestruct: boolean;
   selfDestructAt: number | undefined;
@@ -151,6 +159,19 @@ interface DamageTextEntity {
   remaining: number;
 }
 
+interface BossHazardEntity {
+  id: string;
+  sourceId: string;
+  kind: BattleBossHazardSnapshot["kind"];
+  phase: BattleBossHazardSnapshot["phase"];
+  x: number;
+  y: number;
+  radius: number;
+  rotationDeg: number;
+  remaining: number;
+  duration: number;
+}
+
 interface SpawnRiftEntity {
   id: string;
   spawnPointId: string;
@@ -206,6 +227,13 @@ const BOSS_IDLE_STATE = Object.freeze({
   chargeToX: 0,
   chargeToY: 0,
   chargeHitApplied: false,
+  bossGlobalCooldown: 0,
+  fissureCooldown: 0,
+  fissureFollowupRemaining: -1,
+  meteorCooldown: 0,
+  meteorShotsRemaining: 0,
+  meteorLaunchCooldown: 0,
+  collapseCooldown: 0,
 });
 
 export class BattleEngine {
@@ -225,6 +253,7 @@ export class BattleEngine {
   private readonly plantPool: ObjectPool<PlantEntity>;
   private readonly orbPool: ObjectPool<ExperienceOrbEntity>;
   private readonly damageTextPool: ObjectPool<DamageTextEntity>;
+  private readonly bossHazardPool: ObjectPool<BossHazardEntity>;
   private readonly spatialGrid = new SpatialHashGrid<EnemyEntity>(waves.simulation.gridCellSizePx);
   private readonly attackGrid = new SpatialHashGrid<AttackEntity>(waves.simulation.gridCellSizePx);
   private readonly plantGrid = new SpatialHashGrid<PlantEntity>(waves.simulation.gridCellSizePx);
@@ -235,6 +264,7 @@ export class BattleEngine {
   private readonly activePlants: PlantEntity[] = [];
   private readonly activeOrbs: ExperienceOrbEntity[] = [];
   private readonly activeDamageTexts: DamageTextEntity[] = [];
+  private readonly activeBossHazards: BossHazardEntity[] = [];
   private readonly activeSpawnRifts: SpawnRiftEntity[] = [];
   private readonly modalQueue: ModalRequest[] = [];
   private readonly damageBySource: Record<BattleDamageSource, number> = {
@@ -250,6 +280,10 @@ export class BattleEngine {
     self_destruct: 0,
     boss_barrage: 0,
     boss_charge: 0,
+    boss_fissure: 0,
+    boss_meteor: 0,
+    boss_lava_pool: 0,
+    boss_collapse: 0,
   };
   private readonly arenaBounds: ArenaBounds = {
     left: 0,
@@ -295,6 +329,7 @@ export class BattleEngine {
   private bossKillSeconds: number | undefined;
   private bossPhaseReached = 0;
   private bossAuraActive = false;
+  private lavaPoolDamageCooldown = 0;
   private outcome: BattleOutcome = "running";
   private resultValue: BattleResult | undefined;
   private activeTask: ActiveTask | undefined;
@@ -341,6 +376,9 @@ export class BattleEngine {
     });
     this.damageTextPool = new ObjectPool(createDamageText, {
       initialCapacity: waves.simulation.poolCapacity.damageTexts,
+    });
+    this.bossHazardPool = new ObjectPool(createBossHazard, {
+      initialCapacity: waves.boss.skills.maxActiveHazards,
     });
     this.lastFinitePlayerHp = this.playerStats.currentHp;
     if (this.playerStats.currentHp === 0) {
@@ -405,6 +443,11 @@ export class BattleEngine {
         active: this.damageTextPool.activeCount,
         available: this.damageTextPool.availableCount,
         created: this.damageTextPool.totalCreatedCount,
+      }),
+      bossHazards: Object.freeze({
+        active: this.bossHazardPool.activeCount,
+        available: this.bossHazardPool.availableCount,
+        created: this.bossHazardPool.totalCreatedCount,
       }),
     });
   }
@@ -701,6 +744,19 @@ export class BattleEngine {
           : {}),
       }),
     ));
+    const bossHazards = Object.freeze(this.activeBossHazards.map((hazard): BattleBossHazardSnapshot =>
+      Object.freeze({
+        id: hazard.id,
+        sourceId: hazard.sourceId,
+        kind: hazard.kind,
+        phase: hazard.phase,
+        position: Object.freeze({ x: hazard.x, y: hazard.y }),
+        radiusPx: hazard.radius,
+        rotationDeg: hazard.rotationDeg,
+        secondsRemaining: hazard.remaining,
+        durationSeconds: hazard.duration,
+      }),
+    ));
     const orbVisual = waves.simulation.experienceOrbMerge;
     const experienceOrbs = Object.freeze(this.activeOrbs.filter(({ kind }) => kind === "experience").map((orb) => {
       const valueScale = Math.sqrt(orb.value);
@@ -762,6 +818,7 @@ export class BattleEngine {
       weapons,
       plants,
       attacks,
+      bossHazards,
       experienceOrbs,
       eliteDrops,
       damageTexts,
@@ -789,6 +846,7 @@ export class BattleEngine {
       transitionSecondsRemaining: boss.phaseTransitionRemaining,
       transitionDurationSeconds: config.transitionSec,
       ...(charge ? { charge } : {}),
+      globalCooldownRemainingSec: boss.bossGlobalCooldown,
     });
   }
 
@@ -1134,6 +1192,9 @@ export class BattleEngine {
       canSelfDestruct: false,
       selfDestructAt: undefined,
       ...BOSS_IDLE_STATE,
+      fissureCooldown: waves.boss.skills.fissure.intervalSec,
+      meteorCooldown: waves.boss.skills.meteor.intervalSec,
+      collapseCooldown: waves.boss.skills.collapse.intervalSec,
       bossPhase: 1,
       // Aura and the Boss's own reduction add up (15% + 15% = 30% by default).
       incomingDamageMultiplier: Math.max(0, 1 -
@@ -1604,9 +1665,11 @@ export class BattleEngine {
   }
 
   private updateEnemies(deltaSeconds: number): void {
+    this.updateBossHazards(deltaSeconds);
     for (let index = this.activeEnemies.length - 1; index >= 0; index -= 1) {
       const enemy = this.activeEnemies[index]!;
-      if (enemy.bossPhase === 2 && this.updateBossPhaseTwo(enemy, deltaSeconds)) continue;
+      const phaseTwoBoss = enemy.bossPhase === 2;
+      if (phaseTwoBoss && this.updateBossPhaseTwo(enemy, deltaSeconds)) continue;
       if (enemy.selfDestructAt !== undefined) {
         const primedSpeed = enemy.moveSpeed *
           waves.simulation.selfDestruct.primedMoveSpeedMultiplier;
@@ -1664,13 +1727,19 @@ export class BattleEngine {
       if (enemy.projectileSpeed > 0 && enemy.attackCooldown <= 0) {
         enemy.attackCooldown += enemy.attackInterval;
       }
-      if (enemy.kind === "boss") {
+      if (enemy.kind === "boss" && !phaseTwoBoss) {
         this.updateBossWarning(enemy, deltaSeconds);
       }
     }
   }
 
   private updateBossWarning(boss: EnemyEntity, deltaSeconds: number): void {
+    const config = waves.boss.skills;
+    boss.bossGlobalCooldown = Math.max(0, boss.bossGlobalCooldown - deltaSeconds);
+    boss.fissureCooldown = Math.max(0, boss.fissureCooldown - deltaSeconds);
+    boss.meteorCooldown = Math.max(0, boss.meteorCooldown - deltaSeconds);
+    boss.collapseCooldown = Math.max(0, boss.collapseCooldown - deltaSeconds);
+
     if (boss.warningRemaining > 0) {
       boss.warningRemaining = Math.max(0, boss.warningRemaining - deltaSeconds);
       if (boss.warningRemaining === 0) {
@@ -1685,10 +1754,29 @@ export class BattleEngine {
         }
         boss.redAreaCooldown = boss.redAreaInterval;
       }
+    } else {
+      boss.redAreaCooldown -= deltaSeconds;
+    }
+
+    if (boss.meteorShotsRemaining > 0) {
+      boss.meteorLaunchCooldown -= deltaSeconds;
+      if (boss.meteorLaunchCooldown <= 0) this.launchBossMeteor(boss);
       return;
     }
 
-    boss.redAreaCooldown -= deltaSeconds;
+    if (boss.fissureFollowupRemaining >= 0) {
+      boss.fissureFollowupRemaining = Math.max(0, boss.fissureFollowupRemaining - deltaSeconds);
+      if (boss.fissureFollowupRemaining === 0 && boss.bossGlobalCooldown <= 0 &&
+        !this.hasActiveBossTelegraph(boss) && boss.chargeState === "idle") {
+        this.startBossFissure(boss, config.fissure.followupWarningSec, config.fissure.followupRotationDeg);
+        boss.fissureFollowupRemaining = -1;
+        this.lockBossSkill(boss);
+      }
+      return;
+    }
+
+    if (this.hasActiveBossTelegraph(boss) || boss.bossGlobalCooldown > 0 || boss.chargeState !== "idle") return;
+
     if (boss.redAreaCooldown <= 0) {
       const warningPoint = this.clampToArena(
         { x: this.playerX, y: this.playerY },
@@ -1697,7 +1785,201 @@ export class BattleEngine {
       boss.warningX = warningPoint.x;
       boss.warningY = warningPoint.y;
       boss.warningRemaining = boss.redAreaWarningDuration;
+      this.lockBossSkill(boss);
+      return;
     }
+
+    if (boss.fissureCooldown <= 0) {
+      this.startBossFissure(boss, config.fissure.warningSec, config.fissure.crossRotationDeg);
+      boss.fissureCooldown = config.fissure.intervalSec;
+      this.lockBossSkill(boss);
+    } else if (boss.meteorCooldown <= 0) {
+      boss.meteorShotsRemaining = config.meteor.count;
+      boss.meteorLaunchCooldown = 0;
+      boss.meteorCooldown = config.meteor.intervalSec;
+      this.launchBossMeteor(boss);
+    } else if (boss.bossPhase === 2 && boss.collapseCooldown <= 0) {
+      this.createBossHazard(
+        boss,
+        "collapse",
+        "warning",
+        boss.x,
+        boss.y,
+        config.collapse.radiusPx,
+        0,
+        config.collapse.warningSec,
+      );
+      boss.collapseCooldown = config.collapse.intervalSec;
+      this.lockBossSkill(boss);
+    }
+  }
+
+  private updateBossHazards(deltaSeconds: number): void {
+    const config = waves.boss.skills;
+    this.lavaPoolDamageCooldown = Math.max(0, this.lavaPoolDamageCooldown - deltaSeconds);
+    for (let index = this.activeBossHazards.length - 1; index >= 0; index -= 1) {
+      const hazard = this.activeBossHazards[index]!;
+      const boss = this.activeEnemies.find((enemy) => enemy.id === hazard.sourceId);
+      if (!boss) {
+        this.releaseBossHazard(hazard, index);
+        continue;
+      }
+      if (hazard.kind === "collapse" && hazard.phase === "warning") {
+        const dx = hazard.x - this.playerX;
+        const dy = hazard.y - this.playerY;
+        const distance = Math.hypot(dx, dy);
+        if (distance > 0) {
+          const step = Math.min(distance, config.collapse.pullSpeedPxPerSec * deltaSeconds);
+          const pulled = this.moveWithPillarSliding(
+            { x: this.playerX, y: this.playerY },
+            { x: this.playerX + dx / distance * step, y: this.playerY + dy / distance * step },
+            waves.simulation.playerRadiusPx,
+            { x: hazard.x, y: hazard.y },
+          );
+          this.playerX = pulled.x;
+          this.playerY = pulled.y;
+        }
+      }
+
+      hazard.remaining = Math.max(0, hazard.remaining - deltaSeconds);
+      if (hazard.remaining > 0) continue;
+      if (hazard.phase === "warning") {
+        if (hazard.kind === "fissure") this.resolveBossFissure(hazard, boss);
+        else if (hazard.kind === "meteor") this.resolveBossMeteor(hazard, boss);
+        else if (hazard.kind === "collapse") this.resolveBossCollapse(hazard, boss);
+        hazard.phase = "impact";
+        hazard.remaining = config.visuals.impactDurationSec;
+        hazard.duration = config.visuals.impactDurationSec;
+        continue;
+      }
+      if (hazard.kind === "meteor") {
+        hazard.kind = "lava_pool";
+        hazard.phase = "impact";
+        hazard.remaining = config.meteor.poolDurationSec;
+        hazard.duration = config.meteor.poolDurationSec;
+      } else {
+        this.releaseBossHazard(hazard, index);
+      }
+    }
+
+    const standingInPool = this.activeBossHazards.some((hazard) =>
+      hazard.kind === "lava_pool" && Math.hypot(this.playerX - hazard.x, this.playerY - hazard.y) <=
+        hazard.radius + waves.simulation.playerRadiusPx,
+    );
+    if (standingInPool && this.lavaPoolDamageCooldown <= 0) {
+      const boss = this.activeEnemies.find(({ kind }) => kind === "boss");
+      this.damagePlayer(config.meteor.poolDamage, boss, "boss_lava_pool");
+      this.lavaPoolDamageCooldown = config.meteor.poolTickSec;
+    }
+  }
+
+  private resolveBossFissure(hazard: BossHazardEntity, boss: EnemyEntity): void {
+    const config = waves.boss.skills.fissure;
+    const radians = hazard.rotationDeg * Math.PI / 180;
+    const hitsPlayer = config.directionAnglesDeg.some((baseAngle) => {
+      const angle = baseAngle * Math.PI / 180 + radians;
+      const directionX = Math.cos(angle);
+      const directionY = Math.sin(angle);
+      const dx = this.playerX - hazard.x;
+      const dy = this.playerY - hazard.y;
+      const along = dx * directionX + dy * directionY;
+      const across = Math.abs(dx * directionY - dy * directionX);
+      return along >= 0 && along <= config.lengthPx + waves.simulation.playerRadiusPx &&
+        across <= config.widthPx / 2 + waves.simulation.playerRadiusPx;
+    });
+    if (hitsPlayer) this.damagePlayer(config.damage, boss, "boss_fissure");
+    if (hazard.rotationDeg === waves.boss.skills.fissure.crossRotationDeg && boss.bossPhase === 2) {
+      boss.fissureFollowupRemaining = config.followupDelaySec;
+    }
+  }
+
+  private resolveBossMeteor(hazard: BossHazardEntity, boss: EnemyEntity): void {
+    if (Math.hypot(this.playerX - hazard.x, this.playerY - hazard.y) <=
+      hazard.radius + waves.simulation.playerRadiusPx) {
+      this.damagePlayer(waves.boss.skills.meteor.damage, boss, "boss_meteor");
+    }
+  }
+
+  private resolveBossCollapse(hazard: BossHazardEntity, boss: EnemyEntity): void {
+    if (Math.hypot(this.playerX - hazard.x, this.playerY - hazard.y) <=
+      hazard.radius + waves.simulation.playerRadiusPx) {
+      this.damagePlayer(waves.boss.skills.collapse.damage, boss, "boss_collapse");
+    }
+  }
+
+  private startBossFissure(boss: EnemyEntity, warningSeconds: number, rotationDeg: number): void {
+    const config = waves.boss.skills.fissure;
+    this.createBossHazard(
+      boss,
+      "fissure",
+      "warning",
+      boss.x,
+      boss.y,
+      config.lengthPx,
+      rotationDeg,
+      warningSeconds,
+    );
+  }
+
+  private launchBossMeteor(boss: EnemyEntity): void {
+    const config = waves.boss.skills.meteor;
+    const target = this.clampToArena(
+      { x: this.playerX, y: this.playerY },
+      Math.max(config.radiusPx, waves.simulation.playerRadiusPx),
+    );
+    this.createBossHazard(boss, "meteor", "warning", target.x, target.y, config.radiusPx, 0, config.warningSec);
+    boss.meteorShotsRemaining -= 1;
+    boss.meteorLaunchCooldown = config.launchIntervalSec;
+    this.lockBossSkill(boss);
+  }
+
+  private createBossHazard(
+    boss: EnemyEntity,
+    kind: BossHazardEntity["kind"],
+    phase: BossHazardEntity["phase"],
+    x: number,
+    y: number,
+    radius: number,
+    rotationDeg: number,
+    duration: number,
+  ): void {
+    const config = waves.boss.skills;
+    if (this.activeBossHazards.length >= config.maxActiveHazards) {
+      const expired = this.activeBossHazards.findIndex(({ phase: state }) => state === "impact");
+      if (expired < 0) return;
+      this.releaseBossHazard(this.activeBossHazards[expired]!, expired);
+    }
+    const hazard = this.bossHazardPool.acquire();
+    Object.assign(hazard, {
+      id: this.createId(`boss-${kind}`),
+      sourceId: boss.id,
+      kind,
+      phase,
+      x,
+      y,
+      radius,
+      rotationDeg,
+      remaining: duration,
+      duration,
+    });
+    this.activeBossHazards.push(hazard);
+  }
+
+  private releaseBossHazard(hazard: BossHazardEntity, index: number): void {
+    this.activeBossHazards.splice(index, 1);
+    this.bossHazardPool.release(hazard);
+  }
+
+  private hasActiveBossTelegraph(boss: EnemyEntity): boolean {
+    return boss.warningRemaining > 0 || this.activeBossHazards.some((hazard) =>
+      hazard.sourceId === boss.id && hazard.phase === "warning",
+    );
+  }
+
+  private lockBossSkill(boss: EnemyEntity): void {
+    boss.bossGlobalCooldown = waves.boss.skills.globalCooldownSec[
+      boss.bossPhase === 2 ? "phaseTwo" : "phaseOne"
+    ];
   }
 
   private createEnemyAttack(enemy: EnemyEntity, distance: number): void {
@@ -1741,6 +2023,15 @@ export class BattleEngine {
     boss.bossPhase = 2;
     boss.phaseTransitionRemaining = config.transitionSec;
     boss.warningRemaining = 0;
+    boss.bossGlobalCooldown = 0;
+    boss.fissureFollowupRemaining = -1;
+    boss.meteorShotsRemaining = 0;
+    for (let index = this.activeBossHazards.length - 1; index >= 0; index -= 1) {
+      const hazard = this.activeBossHazards[index]!;
+      if (hazard.sourceId === boss.id && hazard.phase === "warning") {
+        this.releaseBossHazard(hazard, index);
+      }
+    }
     boss.moveSpeed *= config.moveSpeedMultiplier;
     boss.redAreaInterval *= config.redAreaIntervalMultiplier;
     boss.redAreaCooldown = boss.redAreaInterval;
@@ -1763,15 +2054,20 @@ export class BattleEngine {
       return true;
     }
 
+    this.updateBossWarning(boss, deltaSeconds);
     boss.barrageCooldown -= deltaSeconds;
-    if (boss.barrageCooldown <= 0) {
+    const scriptedSkillSequenceActive = boss.fissureFollowupRemaining >= 0 || boss.meteorShotsRemaining > 0;
+    if (boss.barrageCooldown <= 0 && !scriptedSkillSequenceActive && boss.bossGlobalCooldown <= 0 &&
+      !this.hasActiveBossTelegraph(boss) && boss.chargeState === "idle") {
       this.fireBossBarrage(boss);
-      boss.barrageCooldown += config.ringBarrage.intervalSec;
+      boss.barrageCooldown = config.ringBarrage.intervalSec;
+      this.lockBossSkill(boss);
     }
 
     if (boss.chargeState === "idle") {
       boss.chargeCooldown -= deltaSeconds;
-      if (boss.chargeCooldown > 0 || boss.warningRemaining > 0) return false;
+      if (boss.chargeCooldown > 0 || scriptedSkillSequenceActive || boss.bossGlobalCooldown > 0 ||
+        this.hasActiveBossTelegraph(boss)) return false;
       const dx = this.playerX - boss.x;
       const dy = this.playerY - boss.y;
       const length = Math.hypot(dx, dy) || 1;
@@ -1786,6 +2082,7 @@ export class BattleEngine {
       boss.chargeToX = end.x;
       boss.chargeToY = end.y;
       boss.chargeHitApplied = false;
+      this.lockBossSkill(boss);
       return true;
     }
 
@@ -2759,12 +3056,19 @@ export class BattleEngine {
     if (!finite(this.playerStats.currentHp) || !finite(this.playerStats.maxHp)) return "player.hp";
     if (!finite(this.playerStats.stats.finalDamageMultiplier)) return "player.finalDamageMultiplier";
     for (const value of Object.values(this.damageBySource)) if (!finite(value)) return "damageBySource";
+    for (const value of Object.values(this.damageTakenBySource)) if (!finite(value)) return "damageTakenBySource";
     for (const value of Object.values(this.damageByWeapon)) if (!finite(value)) return "damageByWeapon";
     for (const enemy of this.activeEnemies) {
       if (!isFiniteEnemy(enemy)) return `enemy:${enemy.id}`;
     }
     for (const attack of this.activeAttacks) {
       if (!isFiniteAttack(attack)) return `attack:${attack.id}`;
+    }
+    for (const hazard of this.activeBossHazards) {
+      if (!finite(hazard.x) || !finite(hazard.y) || !finite(hazard.radius) ||
+        !finite(hazard.rotationDeg) || !finite(hazard.remaining) || !finite(hazard.duration)) {
+        return `bossHazard:${hazard.id}`;
+      }
     }
     for (const rift of this.activeSpawnRifts) {
       if (!finite(rift.x) || !finite(rift.y) || !finite(rift.remaining) ||
@@ -2804,6 +3108,9 @@ export class BattleEngine {
     for (const key of Object.keys(this.damageByWeapon)) {
       if (!finite(this.damageByWeapon[key]!)) this.damageByWeapon[key] = 0;
     }
+    for (const key of Object.keys(this.damageTakenBySource) as BattlePlayerDamageSource[]) {
+      if (!finite(this.damageTakenBySource[key])) this.damageTakenBySource[key] = 0;
+    }
     for (let index = this.activeEnemies.length - 1; index >= 0; index -= 1) {
       const enemy = this.activeEnemies[index]!;
       if (isFiniteEnemy(enemy)) continue;
@@ -2814,6 +3121,12 @@ export class BattleEngine {
     for (let index = this.activeAttacks.length - 1; index >= 0; index -= 1) {
       const attack = this.activeAttacks[index]!;
       if (!isFiniteAttack(attack)) this.releaseAttack(attack, index);
+    }
+    for (let index = this.activeBossHazards.length - 1; index >= 0; index -= 1) {
+      const hazard = this.activeBossHazards[index]!;
+      if (finite(hazard.x) && finite(hazard.y) && finite(hazard.radius) &&
+        finite(hazard.rotationDeg) && finite(hazard.remaining) && finite(hazard.duration)) continue;
+      this.releaseBossHazard(hazard, index);
     }
     for (let index = this.activeSpawnRifts.length - 1; index >= 0; index -= 1) {
       const rift = this.activeSpawnRifts[index]!;
@@ -2994,6 +3307,13 @@ function createEnemy(): EnemyEntity {
     warningRemaining: 0,
     warningX: 0,
     warningY: 0,
+    bossGlobalCooldown: 0,
+    fissureCooldown: 0,
+    fissureFollowupRemaining: -1,
+    meteorCooldown: 0,
+    meteorShotsRemaining: 0,
+    meteorLaunchCooldown: 0,
+    collapseCooldown: 0,
     bossSpawnTime: 0,
     canSelfDestruct: false,
     selfDestructAt: undefined,
@@ -3019,7 +3339,10 @@ function createEnemy(): EnemyEntity {
 function isFiniteEnemy(enemy: EnemyEntity): boolean {
   return Number.isFinite(enemy.x) && Number.isFinite(enemy.y) && Number.isFinite(enemy.health) &&
     Number.isFinite(enemy.attackCooldown) && Number.isFinite(enemy.contactCooldown) &&
-    Number.isFinite(enemy.warningRemaining) && Number.isFinite(enemy.selfDestructAt ?? 0);
+    Number.isFinite(enemy.warningRemaining) && Number.isFinite(enemy.bossGlobalCooldown) &&
+    Number.isFinite(enemy.fissureCooldown) && Number.isFinite(enemy.fissureFollowupRemaining) &&
+    Number.isFinite(enemy.meteorCooldown) && Number.isFinite(enemy.meteorLaunchCooldown) &&
+    Number.isFinite(enemy.collapseCooldown) && Number.isFinite(enemy.selfDestructAt ?? 0);
 }
 
 function isFiniteAttack(attack: AttackEntity): boolean {
@@ -3095,6 +3418,21 @@ function createDamageText(): DamageTextEntity {
     source: "weapon",
     critical: false,
     remaining: 0,
+  };
+}
+
+function createBossHazard(): BossHazardEntity {
+  return {
+    id: "",
+    sourceId: "",
+    kind: "fissure",
+    phase: "warning",
+    x: 0,
+    y: 0,
+    radius: 0,
+    rotationDeg: 0,
+    remaining: 0,
+    duration: 0,
   };
 }
 

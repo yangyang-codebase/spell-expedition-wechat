@@ -151,7 +151,9 @@ describe("final Boss phase two", () => {
     const hpBefore = internals.playerStats.currentHp;
     for (let time = 0; time < 2 && boss.chargeState !== "idle"; time += STEP) internals.updateBossPhaseTwo(boss, STEP);
     expect(boss.chargeState).toBe("idle");
-    expect(hpBefore - internals.playerStats.currentHp).toBeCloseTo(PHASE.charge.damage);
+    expect(hpBefore - internals.playerStats.currentHp).toBeCloseTo(
+      Math.min(hpBefore, PHASE.charge.damage),
+    );
     expect(boss.chargeCooldown).toBe(PHASE.charge.intervalSec);
   });
 

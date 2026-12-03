@@ -12,7 +12,11 @@ export type BattlePlayerDamageSource =
   | "boss_red_area"
   | "self_destruct"
   | "boss_barrage"
-  | "boss_charge";
+  | "boss_charge"
+  | "boss_fissure"
+  | "boss_meteor"
+  | "boss_lava_pool"
+  | "boss_collapse";
 
 export interface BattleResult {
   readonly outcome: Exclude<BattleOutcome, "running">;
@@ -91,6 +95,19 @@ export interface BattleBossStateSnapshot {
   readonly transitionSecondsRemaining: number;
   readonly transitionDurationSeconds: number;
   readonly charge?: BattleBossChargeSnapshot;
+  readonly globalCooldownRemainingSec?: number;
+}
+
+export interface BattleBossHazardSnapshot {
+  readonly id: string;
+  readonly sourceId: string;
+  readonly kind: "fissure" | "meteor" | "lava_pool" | "collapse";
+  readonly phase: "warning" | "impact";
+  readonly position: Vector2;
+  readonly radiusPx: number;
+  readonly rotationDeg: number;
+  readonly secondsRemaining: number;
+  readonly durationSeconds: number;
 }
 
 export interface BattleArenaObstacleSnapshot {
@@ -221,6 +238,8 @@ export interface BattleSnapshot {
   readonly weapons: readonly BattleWeaponSnapshot[];
   readonly plants: readonly BattlePlantSnapshot[];
   readonly attacks: readonly BattleAttackSnapshot[];
+  /** Bounded ground hazards. Positions lock at cast/launch time, so interpolation never drifts them. */
+  readonly bossHazards?: readonly BattleBossHazardSnapshot[];
   readonly experienceOrbs: readonly BattleExperienceOrbSnapshot[];
   readonly eliteDrops: readonly BattleEliteDropSnapshot[];
   readonly damageTexts: readonly BattleDamageTextSnapshot[];
@@ -254,6 +273,7 @@ export interface BattlePoolStatistics {
   readonly plants: { readonly active: number; readonly available: number; readonly created: number };
   readonly experienceOrbs: { readonly active: number; readonly available: number; readonly created: number };
   readonly damageTexts: { readonly active: number; readonly available: number; readonly created: number };
+  readonly bossHazards: { readonly active: number; readonly available: number; readonly created: number };
 }
 
 export interface BattleTaskStatistics {

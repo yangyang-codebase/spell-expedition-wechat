@@ -67,8 +67,12 @@ describe("battle numeric guard", () => {
   it("removes the corrupted enemy and keeps running in report mode", () => {
     const onNumericFault = vi.fn();
     const engine = new BattleEngine({ seed: 22, numericGuard: "report", onNumericFault });
+    const internals = engine as unknown as {
+      activeEnemies: { id: string; x: number }[];
+      damagePlayer(...args: unknown[]): void;
+    };
+    internals.damagePlayer = () => undefined;
     engine.simulateFor(10);
-    const internals = engine as unknown as { activeEnemies: { id: string; x: number }[] };
     const corrupted = internals.activeEnemies[0]!;
     const corruptedId = corrupted.id;
     corrupted.x = Number.NaN;

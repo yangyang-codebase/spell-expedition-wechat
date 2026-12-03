@@ -5,7 +5,25 @@ describe("experience progression", () => {
   it("uses the configured experience curve and floor rounding", () => {
     expect(ExperienceProgression.experienceRequiredForNextLevel(1)).toBe(22);
     expect(ExperienceProgression.experienceRequiredForNextLevel(2)).toBe(36);
-    expect(ExperienceProgression.experienceRequiredForNextLevel(30)).toBe(2232);
+    expect(ExperienceProgression.experienceRequiredForNextLevel(19)).toBe(958);
+    expect(ExperienceProgression.experienceRequiredForNextLevel(20)).toBe(1052);
+    expect(ExperienceProgression.experienceRequiredForNextLevel(25)).toBe(1227);
+    expect(ExperienceProgression.experienceRequiredForNextLevel(29)).toBe(1367);
+    expect(ExperienceProgression.experienceRequiredForNextLevel(30)).toBe(1682);
+    expect(ExperienceProgression.experienceRequiredForNextLevel(35)).toBe(3752);
+  });
+
+  it("keeps the configured experience requirement strictly increasing through level 35", () => {
+    const breakpointLevels = [19, 20, 25, 29, 30, 35];
+    const maximumLevel = Math.max(...breakpointLevels);
+    const requirements = Array.from(
+      { length: maximumLevel },
+      (_, index) => ExperienceProgression.experienceRequiredForNextLevel(index + 1),
+    );
+
+    expect(requirements.every((requirement, index) =>
+      index === 0 || requirement > requirements[index - 1]!,
+    )).toBe(true);
   });
 
   it("applies life experience multiplier and resolves multiple level-ups", () => {

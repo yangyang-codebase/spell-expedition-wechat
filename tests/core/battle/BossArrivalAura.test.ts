@@ -67,11 +67,13 @@ describe("Boss arrival aura", () => {
     expect(before - stalker.health).toBeCloseTo(100 * ENEMY_MULTIPLIER);
   });
 
-  it("doubles the Boss health bar, adds the aura bonus, and stacks the Boss's own reduction to 30%", () => {
+  it("sets the Boss entry health to 990,000 after the aura and stacks 30% damage reduction", () => {
     const { engine, internals } = setup();
     internals.spawnBoss({ x: internals.playerX, y: internals.playerY + 300 });
     const boss = internals.activeEnemies.find(({ kind }) => kind === "boss")!;
+    expect(waves.boss.health).toBe(900000);
     expect(boss.maxHealth).toBeCloseTo(waves.boss.health * HEALTH_SCALE);
+    expect(boss.maxHealth).toBeCloseTo(990000);
     expect(boss.incomingDamageMultiplier).toBeCloseTo(BOSS_MULTIPLIER);
     internals.applyDamageToEnemy(boss, 1000, "weapon", false, "w_missile");
     expect(boss.maxHealth - boss.health).toBeCloseTo(1000 * BOSS_MULTIPLIER);

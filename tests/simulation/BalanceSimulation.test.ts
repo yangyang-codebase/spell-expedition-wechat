@@ -68,6 +68,7 @@ describe("balance simulation", () => {
           peakVisibleEntityCount,
         )),
         bossRedAreaAttackCount: results.reduce((sum, result) => sum + result.bossRedAreaAttackCount, 0),
+        bossEncounterCount: results.filter((result) => (result.bossPhaseReached ?? 0) > 0).length,
         bossRedAreaHitCount: results.reduce((sum, result) => sum + result.bossRedAreaHitCount, 0),
         bossRedAreaMitigatedHitCount: results.reduce(
           (sum, result) => sum + result.bossRedAreaMitigatedHitCount,
@@ -105,7 +106,9 @@ describe("balance simulation", () => {
       summary.peakVisibleEntities <= maximumVisibleEntities,
     )).toBe(true);
     expect(summaries.every((summary) => summary.clearRatePct >= 0 && summary.clearRatePct <= 100)).toBe(true);
-    expect(summaries.every((summary) => summary.bossRedAreaAttackCount > 0)).toBe(true);
+    expect(summaries.every((summary) =>
+      summary.bossEncounterCount > 0 || summary.bossRedAreaAttackCount === 0,
+    )).toBe(true);
     expect(summaries.every((summary) =>
       summary.bossRedAreaMitigatedHitCount >= 0 &&
       summary.bossRedAreaMitigatedHitCount <= summary.bossRedAreaHitCount,

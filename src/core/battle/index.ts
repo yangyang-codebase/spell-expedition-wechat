@@ -1,6 +1,7 @@
 export { BattleEngine } from "./BattleEngine";
 export type {
   BattleBossChargeSnapshot,
+  BattleBossHazardSnapshot,
   BattleBossStateSnapshot,
   BattleNumericGuardMode,
   BattleSnapshotOptions,

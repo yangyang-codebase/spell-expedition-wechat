@@ -1,6 +1,6 @@
 {
-  "automatedRunSafetyLimitSec": 600,
-  "finalBossSpawnSec": 450,
+  "automatedRunSafetyLimitSec": 900,
+  "finalBossSpawnSec": 675,
   "winCondition": "defeat_final_boss",
   "playerBaseStats": {
     "maxHp": 80,
@@ -17,9 +17,31 @@
   },
   "nextLevelExperience": {
     "rounding": "floor",
-    "constant": 12,
-    "levelLinear": 8,
-    "levelQuadratic": 2.2
+    "segments": [
+      {
+        "minLevel": 1,
+        "maxLevel": 19,
+        "levelOffset": 0,
+        "constant": 12,
+        "levelLinear": 8,
+        "levelQuadratic": 2.2
+      },
+      {
+        "minLevel": 20,
+        "maxLevel": 29,
+        "levelOffset": 20,
+        "constant": 1052,
+        "levelLinear": 35,
+        "levelQuadratic": 0
+      },
+      {
+        "minLevel": 30,
+        "levelOffset": 29,
+        "constant": 1400,
+        "levelLinear": 260,
+        "levelQuadratic": 22
+      }
+    ]
   },
   "presentation": {
     "feedback": {

@@ -26,7 +26,7 @@ describe("V1.1 configuration additions", () => {
         volleyRotationRatio: 0.5,
         projectileSpeedPxPerSec: 170,
         rangePx: 560,
-        damage: 22,
+        damage: 41,
       },
       charge: {
         firstDelaySec: 4,
@@ -34,17 +34,33 @@ describe("V1.1 configuration additions", () => {
         windupSec: 1.1,
         distancePx: 520,
         speedPxPerSec: 640,
-        damage: 45,
+        damage: 83,
       },
     });
   });
 
-  it("keeps the V1.0 Boss attack values and applies the second feedback-round Boss changes", () => {
-    expect(waves.boss.health).toBe(200000);
+  it("matches the reinforced Boss configuration and preserves its arrival aura", () => {
+    expect(waves.boss.health).toBe(900000);
     expect(waves.boss.damageReductionPct).toBe(15);
     expect(waves.boss.arrivalAura).toEqual({ enemyHealthBonusPct: 10, enemyDamageReductionPct: 15 });
     expect(waves.phases.find(({ id }) => id === "boss_fight")?.bossWaves?.packSize).toEqual({ minimum: 6, maximum: 9 });
-    expect(waves.boss.moveSpeedPxPerSec).toBe(28);
-    expect(waves.boss.redAreaAttack).toEqual({ damage: 65, radiusPx: 142, warningDurationSec: 1.4, intervalSec: 5.2 });
+    expect(waves.boss.moveSpeedPxPerSec).toBe(34);
+    expect(waves.boss.redAreaAttack).toEqual({ damage: 120, radiusPx: 142, warningDurationSec: 1.4, intervalSec: 5.2 });
+  });
+
+  it("matches the batch-two Boss skills and configured mutual-exclusion timing", () => {
+    expect(waves.boss.skills.globalCooldownSec).toEqual({ phaseOne: 1.8, phaseTwo: 1.3 });
+    expect(waves.boss.skills.fissure).toMatchObject({
+      intervalSec: 9.5, warningSec: 1.3, crossRotationDeg: 0, lengthPx: 520, widthPx: 44, damage: 110,
+      followupDelaySec: 0.9, followupWarningSec: 0.9, followupRotationDeg: 45,
+    });
+    expect(waves.boss.skills.meteor).toMatchObject({
+      intervalSec: 11.5, count: 3, launchIntervalSec: 0.45, warningSec: 1,
+      radiusPx: 74, damage: 95, poolDurationSec: 4.5, poolTickSec: 0.5, poolDamage: 18,
+    });
+    expect(waves.boss.skills.collapse).toMatchObject({
+      intervalSec: 13.5, warningSec: 1.6, pullSpeedPxPerSec: 95,
+      radiusPx: 165, safeRadiusPx: 340, damage: 150,
+    });
   });
 });

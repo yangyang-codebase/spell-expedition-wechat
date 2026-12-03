@@ -8,16 +8,23 @@ describe("V1.1 world visuals", () => {
   it("never exceeds the configured particle budget during a dense late-game fight", () => {
     const engine = new BattleEngine({ seed: 20261125, autoPlay: true, skillLoadout: ["s_demon", "s_life"] });
     const stats = (engine as unknown as { playerStats: { maxHp: number; setCurrentHp(value: number): void } }).playerStats;
+    (engine as unknown as { damagePlayer(...args: unknown[]): void }).damagePlayer = () => undefined;
     const { context } = createContext();
     const renderer = new WorldRenderer(context, viewport());
     renderer.setPresentation({ ...game.presentation.quality.low, screenShake: true, damageNumbers: true, particleBudget: game.presentation.quality.low.particleBudget });
     let peak = 0;
-    while (engine.elapsed < 240) {
+    const frameSeconds = 1 / 30;
+    const targetDurationSec = 240;
+    const maximumFrames = Math.ceil(targetDurationSec / frameSeconds) + 1;
+    let frameCount = 0;
+    while (engine.elapsed < targetDurationSec && frameCount < maximumFrames) {
       stats.setCurrentHp(stats.maxHp);
-      engine.advance(1 / 30);
-      renderer.render(engine.getSnapshot({ interpolate: true }), 1 / 30);
+      engine.advance(frameSeconds);
+      renderer.render(engine.getSnapshot({ interpolate: true }), frameSeconds);
       peak = Math.max(peak, renderer.particleCount);
+      frameCount += 1;
     }
+    expect(engine.elapsed).toBeGreaterThanOrEqual(targetDurationSec);
     expect(peak).toBeGreaterThan(0);
     expect(peak).toBeLessThanOrEqual(game.presentation.quality.low.particleBudget);
   });
@@ -92,6 +99,48 @@ describe("V1.1 world visuals", () => {
     expect(() => renderer.render(createSnapshot({ enemies: [boss] }), 1 / 60)).not.toThrow();
     expect(awakenedDraws).toBe(1);
     expect(laneFills).toBe(1);
+  });
+
+  it("draws each new Boss hazard with Canvas geometry and never enables shadowBlur", () => {
+    let geometryCalls = 0;
+    let shadowBlurWrites = 0;
+    const gradient = { addColorStop: () => undefined };
+    const target: Record<string, unknown> = {};
+    const context = new Proxy(target, {
+      get(current, property) {
+        if (property === "createLinearGradient" || property === "createRadialGradient") return () => gradient;
+        if (typeof property !== "string") return undefined;
+        if (property in current) return current[property];
+        return (..._args: unknown[]) => {
+          if (["lineTo", "arc", "fill", "stroke"].includes(property)) geometryCalls += 1;
+        };
+      },
+      set(current, property, value) {
+        if (property === "shadowBlur") shadowBlurWrites += 1;
+        current[String(property)] = value;
+        return true;
+      },
+    }) as unknown as CanvasRenderingContext2D;
+    const renderer = new WorldRenderer(context, viewport());
+    const boss = {
+      ...enemy("boss-hazards", 1300, 1200), kind: "boss" as const,
+      typeId: waves.boss.id, radiusPx: waves.boss.radiusPx,
+      boss: { phase: 2 as const, transitionSecondsRemaining: 0, transitionDurationSeconds: waves.boss.phaseTwo.transitionSec },
+    };
+    const hazards = (["fissure", "meteor", "lava_pool", "collapse"] as const).map((kind) => ({
+      id: `hazard-${kind}`, sourceId: boss.id, kind,
+      phase: kind === "lava_pool" ? "impact" as const : "warning" as const,
+      position: { x: 1300, y: 1200 },
+      radiusPx: kind === "fissure" ? waves.boss.skills.fissure.lengthPx :
+        kind === "collapse" ? waves.boss.skills.collapse.radiusPx : waves.boss.skills.meteor.radiusPx,
+      rotationDeg: kind === "fissure" ? waves.boss.skills.fissure.followupRotationDeg : 0,
+      secondsRemaining: 0.5,
+      durationSeconds: kind === "fissure" ? waves.boss.skills.fissure.warningSec :
+        kind === "collapse" ? waves.boss.skills.collapse.warningSec : waves.boss.skills.meteor.warningSec,
+    }));
+    expect(() => renderer.render(createSnapshot({ enemies: [boss], bossHazards: hazards }), 1 / 60)).not.toThrow();
+    expect(geometryCalls).toBeGreaterThan(20);
+    expect(shadowBlurWrites).toBe(0);
   });
 });
 

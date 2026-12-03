@@ -3,7 +3,7 @@ import { config } from "../../src/config";
 
 const verifyConfigReadOnlyType = (): void => {
   // @ts-expect-error Config values must remain read-only.
-  config.game.automatedRunSafetyLimitSec = 600;
+  config.game.automatedRunSafetyLimitSec = 900;
 };
 
 void verifyConfigReadOnlyType;
@@ -22,8 +22,8 @@ describe("static game configuration", () => {
   });
 
   it("matches the run timing, player base stats, and experience formula", () => {
-    expect(config.game.automatedRunSafetyLimitSec).toBe(600);
-    expect(config.game.finalBossSpawnSec).toBe(450);
+    expect(config.game.automatedRunSafetyLimitSec).toBe(900);
+    expect(config.game.finalBossSpawnSec).toBe(675);
     expect(config.game.playerBaseStats).toEqual({
       maxHp: 80,
       maxHpPerLevel: 8,
@@ -39,19 +39,22 @@ describe("static game configuration", () => {
     });
     expect(config.game.nextLevelExperience).toEqual({
       rounding: "floor",
-      constant: 12,
-      levelLinear: 8,
-      levelQuadratic: 2.2,
+      segments: [
+        { minLevel: 1, maxLevel: 19, levelOffset: 0, constant: 12, levelLinear: 8, levelQuadratic: 2.2 },
+        { minLevel: 20, maxLevel: 29, levelOffset: 20, constant: 1052, levelLinear: 35, levelQuadratic: 0 },
+        { minLevel: 30, levelOffset: 29, constant: 1400, levelLinear: 260, levelQuadratic: 22 },
+      ],
     });
     expect(config.waves.phases.map(({ startSec, endSec }) => [startSec, endSec])).toEqual([
-      [0, 150],
-      [150, 330],
-      [330, 450],
-      [450, undefined],
+      [0, 225],
+      [225, 495],
+      [495, 675],
+      [675, undefined],
     ]);
     expect(config.waves.phases[3]?.finalBossSpawnSec).toBe(config.game.finalBossSpawnSec);
+    expect(config.waves.phases[3]?.startSec).toBe(config.game.finalBossSpawnSec);
     expect(config.waves.phases[1]?.eliteSpawnIntervalSec).toBe(60);
-    expect(config.waves.phases[1]?.eliteFirstSpawnSec).toBe(210);
+    expect(config.waves.phases[1]?.eliteFirstSpawnSec).toBe(285);
     expect(config.waves.phases[1]?.eliteGuaranteedDropChoice).toEqual([
       "experience_magnet",
       "healing_orb",
@@ -77,22 +80,22 @@ describe("static game configuration", () => {
       radiusPx: expect.any(Number),
     });
     expect(config.waves.simulation.monsterHealthGrowth).toEqual({
-      linearPerMinute: 0.4,
-      quadraticPerMinuteSquared: 0.18,
-      maximumMultiplier: 12,
+      linearPerMinute: 0.28,
+      quadraticPerMinuteSquared: 0.16,
+      maximumMultiplier: 26,
     });
     expect(config.waves.simulation.monsterDamageGrowth).toEqual({
-      linearPerMinute: 0.12,
-      maximumMultiplier: 1.9,
+      linearPerMinute: 0.07,
+      maximumMultiplier: 1.8,
     });
     expect(config.waves.simulation.monsterMoveSpeedGrowth).toEqual({
-      linearPerMinute: 0.06,
-      maximumMultiplier: 1.45,
+      linearPerMinute: 0.04,
+      maximumMultiplier: 1.5,
     });
     expect(config.waves.simulation.selfDestruct).toMatchObject({
       triggerRadiusPx: 105, fuseSeconds: 2, blastRadiusPx: 81,
-      bossDamagePct: 20, playerMaxHpDamagePct: 25,
-      playerMinTrueDamagePctOfMaxHp: 22,
+      bossDamagePct: 20, playerMaxHpDamagePct: 50,
+      playerMinTrueDamagePctOfMaxHp: 44,
       enemyBaseDamage: 120,
       primedMoveSpeedMultiplier: 1.2,
       flashMinimumAlphaPct: 24, flashAlphaVariationPct: 76,
@@ -134,10 +137,11 @@ describe("static game configuration", () => {
       },
     });
     expect(config.waves.boss).toMatchObject({
-      health: 200000,
+      health: 900000,
       goldDrop: 30,
-      collisionDamage: 34,
-      redAreaAttack: { damage: 65 },
+      moveSpeedPxPerSec: 34,
+      collisionDamage: 68,
+      redAreaAttack: { damage: 120 },
     });
     expect(config.waves.simulation.enemyPackSize).toEqual({ minimum: 4, maximum: 8 });
     expect(config.waves.enemyTypes.map(({ experienceDrop }) => experienceDrop)).toEqual([8, 8, 10, 12, 30, 3]);
@@ -150,7 +154,7 @@ describe("static game configuration", () => {
     expect(config.waves.enemyTypes.map(({ attackIntervalSec }) => attackIntervalSec))
       .toEqual([1.5, 1.2, 3.2, 1.8, 2.4, 2]);
     expect(config.waves.phases.slice(0, 3).map(({ enemySpawnIntervalSec }) => enemySpawnIntervalSec))
-      .toEqual([3.2, 1.8, 1.4]);
+      .toEqual([3.2, 1.9, 1.4]);
     expect(config.waves.simulation.viewportWidthPx).toBe(667);
     expect(config.waves.simulation.viewportHeightPx).toBe(375);
     expect(config.waves.simulation.attackVisualLifetimeSec).toBe(0.2);
@@ -165,16 +169,17 @@ describe("static game configuration", () => {
       expect(phase.enemySpawnWeights?.bomber).toBeCloseTo(0.1);
     }
     expect(config.waves.enemyTypes.map(({ collisionDamage }) => collisionDamage))
-      .toEqual([10, 10, 14, 18, 24, 12]);
+      .toEqual([20, 20, 28, 36, 48, 24]);
     expect(config.waves.enemyTypes.every((enemy) =>
       [enemy.health, enemy.moveSpeedPxPerSec, enemy.collisionDamage, enemy.attackIntervalSec,
         enemy.attackRangePx, enemy.radiusPx, enemy.experienceDrop].every(Number.isFinite),
     )).toBe(true);
     expect(config.waves.boss).toMatchObject({
-      health: 200000,
-      collisionDamage: 34,
+      health: 900000,
+      moveSpeedPxPerSec: 34,
+      collisionDamage: 68,
       redAreaAttack: {
-        damage: 65,
+        damage: 120,
         radiusPx: 142,
         warningDurationSec: 1.4,
         intervalSec: 5.2,
@@ -390,8 +395,8 @@ describe("static game configuration", () => {
 
   it("contains all task timings, round formulas, and reward guarantees", () => {
     expect(config.tasks.tasks).toHaveLength(3);
-    expect(config.tasks.rounds).toBe(4);
-    expect(config.tasks.refreshTimesSec).toEqual([90, 180, 270, 360]);
+    expect(config.tasks.rounds).toBe(5);
+    expect(config.tasks.refreshTimesSec).toEqual([120, 240, 360, 480, 600]);
     expect(config.tasks.spawnDistanceFromPlayerPx).toEqual({ minimum: 220, maximum: 320 });
     expect(config.tasks.tasks.map(({ id, timeoutSec }) => [id, timeoutSec])).toEqual([
       ["t_zone", 75],

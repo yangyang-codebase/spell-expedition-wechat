@@ -269,7 +269,7 @@ describe("headless battle engine", () => {
     internals.rebuildSpatialGrid();
     internals.updateSelfDestructs();
     const selfDestruct = waves.simulation.selfDestruct;
-    // Holy reduction applies first; the true-damage floor only matters when it would push damage below 22%.
+    // Holy reduction applies first; the configured true-damage floor applies when the mitigated hit is lower.
     const mitigated = internals.playerStats.maxHp * selfDestruct.playerMaxHpDamagePct / 100 * damageMultiplier;
     const floor = internals.playerStats.maxHp * selfDestruct.playerMinTrueDamagePctOfMaxHp / 100;
     expect(damageMultiplier).toBeLessThan(1);
@@ -457,6 +457,47 @@ describe("headless battle engine", () => {
     expect(enemy.moveSpeed).toBeCloseTo(definition.moveSpeedPxPerSec * moveMultiplier);
   });
 
+  it("applies the configured monster growth at the 11.25-minute Boss boundary", () => {
+    const engine = new BattleEngine({ seed: 20261202 });
+    const internals = engine as unknown as {
+      elapsedSeconds: number;
+      readonly activeEnemies: {
+        readonly health: number;
+        readonly healthMultiplier: number;
+        readonly moveSpeed: number;
+        readonly collisionDamage: number;
+      }[];
+      spawnEnemyFromType(typeId: string, position: { x: number; y: number }): void;
+    };
+    internals.elapsedSeconds = game.finalBossSpawnSec;
+    internals.spawnEnemyFromType("stalker", { x: 1200, y: 1200 });
+
+    const enemy = internals.activeEnemies[0]!;
+    const elapsedMinutes = game.finalBossSpawnSec / waves.simulation.secondsPerMinute;
+    const healthGrowth = waves.simulation.monsterHealthGrowth;
+    const damageGrowth = waves.simulation.monsterDamageGrowth;
+    const moveGrowth = waves.simulation.monsterMoveSpeedGrowth;
+    const healthMultiplier = Math.min(
+      healthGrowth.maximumMultiplier,
+      1 + healthGrowth.linearPerMinute * elapsedMinutes +
+        healthGrowth.quadraticPerMinuteSquared * elapsedMinutes * elapsedMinutes,
+    );
+    const damageMultiplier = Math.min(
+      damageGrowth.maximumMultiplier,
+      1 + damageGrowth.linearPerMinute * elapsedMinutes,
+    );
+    const moveMultiplier = Math.min(
+      moveGrowth.maximumMultiplier,
+      1 + moveGrowth.linearPerMinute * elapsedMinutes,
+    );
+    const definition = waves.enemyTypes.find(({ id }) => id === "stalker")!;
+
+    expect(enemy.healthMultiplier).toBeCloseTo(healthMultiplier);
+    expect(enemy.health).toBeCloseTo(definition.health * healthMultiplier);
+    expect(enemy.collisionDamage).toBeCloseTo(definition.collisionDamage * damageMultiplier);
+    expect(enemy.moveSpeed).toBeCloseTo(definition.moveSpeedPxPerSec * moveMultiplier);
+  });
+
   it("flies fireballs straight, detonates on the first enemy, and damages nearby enemies", () => {
     const engine = new BattleEngine({ seed: 20261201 });
     const internals = engine as unknown as {
@@ -570,9 +611,11 @@ describe("headless battle engine", () => {
 
     const unmitigated = simulateWarning(false);
     const holy = simulateWarning(true);
-    expect(unmitigated.before - unmitigated.after).toBe(waves.boss.redAreaAttack.damage);
+    expect(unmitigated.before - unmitigated.after).toBeCloseTo(
+      Math.min(unmitigated.before, waves.boss.redAreaAttack.damage),
+    );
     expect(holy.before - holy.after).toBeCloseTo(
-      waves.boss.redAreaAttack.damage * holy.multiplier,
+      Math.min(holy.before, waves.boss.redAreaAttack.damage * holy.multiplier),
     );
     expect(holy.multiplier).toBeLessThan(unmitigated.multiplier);
   });
@@ -670,12 +713,21 @@ describe("headless battle engine", () => {
       }
     }
 
-    simulateWhileWandering(engine, 85, true);
+    const refreshTimes = tasksConfig.refreshTimesSec;
+    simulateWhileWandering(engine, refreshTimes[0]!, true);
     expectTaskAvoidsPillars(engine);
-    simulateWhileWandering(engine, 90, true);
+    simulateWhileWandering(
+      engine,
+      refreshTimes[1]! - refreshTimes[0]! + waves.simulation.stepSeconds,
+      true,
+    );
     expect(engine.getSnapshot().task?.id).toBe("t_crystal");
     expectTaskAvoidsPillars(engine);
-    simulateWhileWandering(engine, 90, true);
+    simulateWhileWandering(
+      engine,
+      refreshTimes[2]! - refreshTimes[1]! + waves.simulation.stepSeconds,
+      true,
+    );
     expect(engine.getSnapshot().task?.id).toBe("t_sacrifice");
     expectTaskAvoidsPillars(engine);
   });
@@ -908,7 +960,8 @@ describe("headless battle engine", () => {
       autoMovement: false,
       skillLoadout: ["s_holy", "s_life"],
     });
-    simulateWhileWandering(engine, 90, true);
+    const firstRefreshSec = tasksConfig.refreshTimesSec[0]!;
+    simulateWhileWandering(engine, firstRefreshSec, true);
     const firstTask = engine.getSnapshot().task;
     expect(firstTask?.id).toBe("t_zone");
     expect(firstTask?.round).toBe(1);
@@ -925,19 +978,23 @@ describe("headless battle engine", () => {
     const zoneTimeout = tasksConfig.tasks.find(({ id }) => id === "t_zone")!.timeoutSec;
     simulateWhileWandering(engine, zoneTimeout + 0.9, true);
     expect(engine.getTaskStatistics().timedOutTaskIds).toEqual(["t_zone"]);
-    simulateWhileWandering(engine, 90 - zoneTimeout - 0.9, true);
+    simulateWhileWandering(engine, tasksConfig.refreshTimesSec[1]! - engine.elapsed, true);
     const snapshot = engine.getSnapshot();
     expect(snapshot.task?.id).toBe("t_crystal");
     expect(snapshot.task?.targetId).toBeDefined();
     expect(snapshot.task?.round).toBe(2);
     expect(snapshot.task?.currentHealth).toBe(1000);
-    simulateWhileWandering(engine, 90, true);
+    simulateWhileWandering(
+      engine,
+      tasksConfig.refreshTimesSec[2]! - engine.elapsed,
+      true,
+    );
     const sacrificeTask = engine.getSnapshot().task;
     expect(sacrificeTask?.id).toBe("t_sacrifice");
     expect(sacrificeTask?.round).toBe(3);
     expect(sacrificeTask?.requiredKills).toBe(30);
 
-    expect(snapshot.elapsedSeconds).toBeGreaterThanOrEqual(90 + zoneTimeout);
+    expect(snapshot.elapsedSeconds).toBeGreaterThanOrEqual(firstRefreshSec + zoneTimeout);
   });
 });
 

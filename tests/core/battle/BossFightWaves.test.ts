@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { tasks, waves } from "../../../src/config";
+import { game, tasks, waves } from "../../../src/config";
 import { BattleEngine } from "../../../src/core/battle";
 
 const BOSS_PHASE = waves.phases.find(({ id }) => id === "boss_fight")!;
@@ -23,7 +23,7 @@ function bossFight(seed: number): { engine: BattleEngine; internals: Internals; 
   const internals = engine as unknown as Internals;
   // The player cannot die here: these tests are about spawn timing, not survival.
   (engine as unknown as { damagePlayer: () => void }).damagePlayer = () => undefined;
-  internals.clock.completedSteps = Math.round((BOSS_PHASE.startSec - STEP) / STEP);
+  internals.clock.completedSteps = Math.round((BOSS_PHASE.startSec - STEP * 2) / STEP);
   const wavesAt: number[] = [];
   const elitesAt: number[] = [];
   let known = new Set<object>();
@@ -42,8 +42,12 @@ function bossFight(seed: number): { engine: BattleEngine; internals: Internals; 
         each?.();
         const added = internals.activeSpawnRifts.filter((rift) => !known.has(rift));
         const time = Math.round(engine.elapsed * 10) / 10;
-        if (added.some(({ type }) => type === "normal")) wavesAt.push(time);
-        if (added.some(({ type }) => type === "elite")) elitesAt.push(time);
+        if (time >= BOSS_PHASE.startSec && added.some(({ type }) => type === "normal")) {
+          wavesAt.push(time);
+        }
+        if (time >= BOSS_PHASE.startSec && added.some(({ type }) => type === "elite")) {
+          elitesAt.push(time);
+        }
         known = new Set<object>(internals.activeSpawnRifts);
       }
     },
@@ -57,6 +61,9 @@ describe("Boss-fight reinforcement waves", () => {
       for (const enemy of fight.internals.activeEnemies) if (enemy.kind === "boss") enemy.health = enemy.maxHealth;
     };
     const start = BOSS_PHASE.startSec;
+    expect(start).toBe(game.finalBossSpawnSec);
+    fight.run(start + CONFIG.firstDelaySec - STEP, keepBossInPhaseOne);
+    expect(fight.waves).toEqual([]);
     fight.run(start + CONFIG.eliteFirstDelaySec + CONFIG.intervalSec + 1, keepBossInPhaseOne);
     expect(fight.waves).toEqual([
       start + CONFIG.firstDelaySec,
@@ -68,7 +75,23 @@ describe("Boss-fight reinforcement waves", () => {
       .filter((time) => time <= start + CONFIG.eliteFirstDelaySec + CONFIG.intervalSec + 1));
   });
 
-  it("spawns one pack of four to six late-game enemies per nest from different nests", () => {
+  it("starts the Boss phase at the configured time and delays its first pack until after the delay", () => {
+    const fight = bossFight(5105);
+    expect(BOSS_PHASE.startSec).toBe(675);
+    fight.run(BOSS_PHASE.startSec - STEP);
+    expect(fight.engine.elapsed).toBeCloseTo(BOSS_PHASE.startSec - STEP);
+    expect(fight.internals.activeEnemies.some(({ kind }) => kind === "boss")).toBe(false);
+    expect(fight.waves).toEqual([]);
+
+    fight.run(BOSS_PHASE.startSec);
+    expect(fight.internals.activeSpawnRifts.filter(({ type }) => type === "boss")).toHaveLength(1);
+    expect(fight.waves).toEqual([]);
+
+    fight.run(BOSS_PHASE.startSec + CONFIG.firstDelaySec);
+    expect(fight.waves).toEqual([BOSS_PHASE.startSec + CONFIG.firstDelaySec]);
+  });
+
+  it("spawns one pack of six to nine late-game enemies per nest from different nests", () => {
     const fight = bossFight(5102);
     let firstWave: Internals["activeSpawnRifts"] | undefined;
     fight.run(BOSS_PHASE.startSec + CONFIG.firstDelaySec + 0.5, () => {
@@ -112,7 +135,9 @@ describe("Boss-fight reinforcement waves", () => {
     expect(peak).toBeLessThanOrEqual(waves.simulation.maxAliveEnemies);
   });
 
-  it("uses the longer task time limits from the V1.1 feedback round", () => {
+  it("uses five scheduled task rounds and keeps the V1.1 task time limits", () => {
+    expect(tasks.rounds).toBe(5);
+    expect(tasks.refreshTimesSec).toEqual([120, 240, 360, 480, 600]);
     expect(tasks.tasks.map(({ id, timeoutSec }) => [id, timeoutSec])).toEqual([
       ["t_zone", 75],
       ["t_crystal", 60],

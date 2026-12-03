@@ -1,6 +1,7 @@
 import { clampDevicePixelRatio } from "../../platform/geometry";
 import type {
   BattleAttackSnapshot,
+  BattleBossHazardSnapshot,
   BattleDamageTextSnapshot,
   BattleEnemySnapshot,
   BattleSnapshot,
@@ -178,6 +179,7 @@ export class WorldRenderer {
   private readonly enemyMemory = new Map<string, EnemyMemory>();
   private readonly previousLargeEnemyIds = new Set<string>();
   private readonly impactedAttackIds = new Set<string>();
+  private readonly previousBossHazardPhases = new Map<string, BattleBossHazardSnapshot["phase"]>();
   private readonly damageTextPool = new ObjectPool<PooledDamageText>(
     createDamageText,
   );
@@ -236,6 +238,7 @@ export class WorldRenderer {
     this.enemyMemory.clear();
     this.previousLargeEnemyIds.clear();
     this.impactedAttackIds.clear();
+    this.previousBossHazardPhases.clear();
     this.activeDamageTexts.clear();
     this.damageTextPool.reset();
     this.particles.reset();
@@ -264,6 +267,7 @@ export class WorldRenderer {
     for (const weapon of snapshot.weapons) this.weaponLevels.set(weapon.weaponId, weapon.level);
     this.updateEnemyFeedback(snapshot, deltaSeconds);
     this.updateAttackFeedback(snapshot);
+    this.updateBossHazardFeedback(snapshot);
     const cameraOffset = this.updateCameraShake(deltaSeconds);
     this.updateDamageTextPool(snapshot);
     this.particles.update(deltaSeconds, this.view);
@@ -285,6 +289,7 @@ export class WorldRenderer {
     this.drawTask(snapshot, cameraOffset);
     this.drawSpawnRifts(snapshot, cameraOffset);
     this.drawBossWarnings(snapshot, cameraOffset);
+    this.drawBossHazards(snapshot, cameraOffset);
     this.drawBossCharges(snapshot, cameraOffset);
     this.drawPickups(snapshot, cameraOffset);
     this.drawAttacks(snapshot.attacks, snapshot, cameraOffset, "ground");
@@ -742,6 +747,126 @@ export class WorldRenderer {
         color: RUIN.bloodBright, alpha: 0.9, lineWidth: 2, ticks: 24, glyphs: 6,
         rotation: this.animationSeconds * 1.2, innerRatio: 0.9,
       });
+    }
+  }
+
+  private drawBossHazards(snapshot: BattleSnapshot, cameraOffset: CameraOffset): void {
+    const context = this.context;
+    const skills = waves.boss.skills;
+    for (const hazard of snapshot.bossHazards ?? []) {
+      const cullRadius = hazard.kind === "collapse" ? skills.collapse.safeRadiusPx
+        : hazard.kind === "meteor" ? hazard.radiusPx + skills.visuals.meteorDropHeightPx
+        : hazard.radiusPx;
+      if (hazard.position.x + cullRadius < this.view.left ||
+        hazard.position.x - cullRadius > this.view.right ||
+        hazard.position.y + cullRadius < this.view.top ||
+        hazard.position.y - cullRadius > this.view.bottom) continue;
+      const point = this.toScreen(hazard.position.x, hazard.position.y, snapshot, cameraOffset);
+      const progress = 1 - clampRatio(hazard.secondsRemaining, hazard.durationSeconds);
+      context.save();
+      context.globalAlpha = hazard.phase === "warning" ? skills.visuals.warningAlpha : skills.visuals.impactAlpha;
+      context.strokeStyle = hazard.phase === "warning" ? RUIN.bloodBright : RUIN.emberHot;
+      context.fillStyle = hazard.phase === "warning" ? withAlpha(RUIN.blood, skills.visuals.warningAlpha) :
+        withAlpha(RUIN.bloodBright, skills.visuals.impactAlpha * (1 - progress * skills.visuals.impactFadeRatio));
+      context.lineWidth = skills.visuals.lineWidthPx;
+
+      if (hazard.kind === "fissure") {
+        const fissure = skills.fissure;
+        const rotation = hazard.rotationDeg * Math.PI / 180;
+        context.lineCap = "butt";
+        context.lineWidth = fissure.widthPx;
+        context.globalAlpha *= hazard.phase === "warning"
+          ? skills.visuals.fissureWarningAlphaBase + progress * skills.visuals.fissureWarningAlphaGain
+          : 1 - progress;
+        context.strokeStyle = hazard.phase === "warning" ? RUIN.bloodBright : RUIN.emberHot;
+        for (const directionDeg of fissure.directionAnglesDeg) {
+          const angle = directionDeg * Math.PI / 180 + rotation;
+          context.beginPath();
+          context.moveTo(point.x, point.y);
+          context.lineTo(
+            point.x + Math.cos(angle) * fissure.lengthPx,
+            point.y + Math.sin(angle) * fissure.lengthPx,
+          );
+          context.stroke();
+        }
+        context.lineCap = "butt";
+        context.globalAlpha = skills.visuals.fissureCoreAlpha;
+        context.lineWidth = skills.visuals.lineWidthPx;
+        context.strokeStyle = RUIN.emberHot;
+        context.beginPath();
+        context.arc(point.x, point.y, fissure.widthPx * skills.visuals.fissureCoreRadiusRatio, 0, FULL_CIRCLE_RADIANS);
+        context.stroke();
+      } else if (hazard.kind === "meteor") {
+        context.globalAlpha = hazard.phase === "warning" ? skills.visuals.warningAlpha + progress * skills.visuals.meteorWarningAlphaGain :
+          skills.visuals.impactAlpha * (1 - progress);
+        context.beginPath();
+        context.arc(point.x, point.y, hazard.radiusPx, 0, FULL_CIRCLE_RADIANS);
+        context.fill();
+        context.globalAlpha = skills.visuals.meteorOutlineAlpha;
+        context.lineWidth = skills.visuals.lineWidthPx;
+        context.beginPath();
+        context.arc(point.x, point.y, hazard.radiusPx * (hazard.phase === "warning"
+          ? skills.visuals.meteorWarningRingMinRatio + progress * skills.visuals.meteorWarningRingProgressRatio
+          : skills.visuals.meteorImpactRingMinRatio + progress * (1 - skills.visuals.meteorImpactRingMinRatio)), 0, FULL_CIRCLE_RADIANS);
+        context.stroke();
+        context.beginPath();
+        context.moveTo(point.x, point.y - hazard.radiusPx);
+        context.lineTo(point.x, point.y + hazard.radiusPx);
+        context.stroke();
+        if (hazard.phase === "warning") {
+          const meteorY = point.y - skills.visuals.meteorDropHeightPx * (1 - progress);
+          context.globalAlpha = skills.visuals.impactAlpha;
+          context.strokeStyle = RUIN.ember;
+          context.lineWidth = skills.visuals.meteorSpriteRadiusPx;
+          context.beginPath();
+          context.moveTo(point.x, meteorY - skills.visuals.meteorTailLengthPx);
+          context.lineTo(point.x, meteorY);
+          context.stroke();
+          context.fillStyle = RUIN.emberHot;
+          context.beginPath();
+          context.arc(point.x, meteorY, skills.visuals.meteorSpriteRadiusPx, 0, FULL_CIRCLE_RADIANS);
+          context.fill();
+        }
+      } else if (hazard.kind === "lava_pool") {
+        context.globalAlpha = skills.visuals.poolAlpha * clampRatio(hazard.secondsRemaining, hazard.durationSeconds);
+        context.fillStyle = withAlpha(RUIN.blood, skills.visuals.poolAlpha);
+        context.beginPath();
+        context.arc(point.x, point.y, hazard.radiusPx, 0, FULL_CIRCLE_RADIANS);
+        context.fill();
+        context.globalAlpha = skills.visuals.lavaPoolOutlineAlpha;
+        context.strokeStyle = RUIN.ember;
+        context.lineWidth = skills.visuals.lineWidthPx;
+        context.beginPath();
+        context.arc(point.x, point.y, hazard.radiusPx * skills.visuals.lavaPoolInnerRingRatio, 0, FULL_CIRCLE_RADIANS);
+        context.stroke();
+      } else {
+        const collapse = skills.collapse;
+        context.globalAlpha = hazard.phase === "warning"
+          ? skills.visuals.collapseWarningAlphaBase + progress * skills.visuals.collapseWarningAlphaGain
+          : 1 - progress;
+        context.fillStyle = withAlpha(RUIN.blood, skills.visuals.warningAlpha);
+        context.beginPath();
+        context.arc(point.x, point.y, collapse.radiusPx, 0, FULL_CIRCLE_RADIANS);
+        context.fill();
+        context.strokeStyle = RUIN.bloodBright;
+        context.lineWidth = skills.visuals.lineWidthPx;
+        context.beginPath();
+        context.arc(point.x, point.y, collapse.radiusPx, 0, FULL_CIRCLE_RADIANS);
+        context.stroke();
+        context.strokeStyle = RUIN.emberHot;
+        context.globalAlpha = skills.visuals.collapseBoundaryAlpha;
+        context.beginPath();
+        context.arc(point.x, point.y, collapse.safeRadiusPx, 0, FULL_CIRCLE_RADIANS);
+        context.stroke();
+        for (let index = 0; index < skills.visuals.runeCount; index += 1) {
+          const angle = index * FULL_CIRCLE_RADIANS / skills.visuals.runeCount;
+          context.beginPath();
+          context.moveTo(point.x + Math.cos(angle) * collapse.radiusPx, point.y + Math.sin(angle) * collapse.radiusPx);
+          context.lineTo(point.x + Math.cos(angle) * collapse.safeRadiusPx, point.y + Math.sin(angle) * collapse.safeRadiusPx);
+          context.stroke();
+        }
+      }
+      context.restore();
     }
   }
 
@@ -1686,6 +1811,33 @@ export class WorldRenderer {
       }
     }
     for (const id of this.impactedAttackIds) if (!seen.has(id)) this.impactedAttackIds.delete(id);
+  }
+
+  private updateBossHazardFeedback(snapshot: BattleSnapshot): void {
+    const seen = new Set<string>();
+    const visual = waves.boss.skills.visuals;
+    for (const hazard of snapshot.bossHazards ?? []) {
+      seen.add(hazard.id);
+      const previousPhase = this.previousBossHazardPhases.get(hazard.id);
+      if (previousPhase === "warning" && hazard.phase === "impact" &&
+        hazard.position.x >= this.view.left && hazard.position.x <= this.view.right &&
+        hazard.position.y >= this.view.top && hazard.position.y <= this.view.bottom) {
+        this.particles.emit(hazard.position.x, hazard.position.y, {
+          sprite: hazard.kind === "collapse" ? "spark-ash" : "spark-ember",
+          count: visual.impactParticleCount,
+          speed: [visual.particleSpeedMinimumPxPerSec, visual.particleSpeedMaximumPxPerSec],
+          life: [visual.particleLifeMinimumSec, visual.particleLifeMaximumSec],
+          size: [visual.particleSizeMinimumPx, visual.particleSizeMaximumPx],
+          gravity: visual.particleGravityPxPerSecSquared,
+          drag: visual.particleDragPct / 100,
+          spawnRadius: hazard.radiusPx * visual.particleSpawnRadiusPct / 100,
+        });
+      }
+      this.previousBossHazardPhases.set(hazard.id, hazard.phase);
+    }
+    for (const id of this.previousBossHazardPhases.keys()) {
+      if (!seen.has(id)) this.previousBossHazardPhases.delete(id);
+    }
   }
 
   private addShake(strength: number): void {

@@ -23,9 +23,14 @@ export interface GameConfig {
   };
   nextLevelExperience: {
     rounding: string;
-    constant: number;
-    levelLinear: number;
-    levelQuadratic: number;
+    segments: readonly {
+      minLevel: number;
+      maxLevel?: number;
+      levelOffset: number;
+      constant: number;
+      levelLinear: number;
+      levelQuadratic: number;
+    }[];
   };
   presentation: PresentationConfig;
 }
@@ -362,12 +367,53 @@ export interface WavesBossConfig {
     intervalSec: number;
   };
   phaseTwo: BossPhaseTwoConfig;
+  skills: BossSkillsConfig;
   /** Extra damage reduction the Boss itself has, added to the arrival aura (V1.1). */
   damageReductionPct: number;
   /** Applied to every enemy alive when the Boss appears and to every enemy spawned afterwards (V1.1). */
   arrivalAura: {
     enemyHealthBonusPct: number;
     enemyDamageReductionPct: number;
+  };
+}
+
+export interface BossSkillsConfig {
+  globalCooldownSec: { phaseOne: number; phaseTwo: number };
+  maxActiveHazards: number;
+  cueMinIntervalSec: number;
+  fissure: {
+    intervalSec: number; warningSec: number; crossRotationDeg: number; lengthPx: number; widthPx: number;
+    directionAnglesDeg: readonly number[]; damage: number; followupDelaySec: number;
+    followupWarningSec: number; followupRotationDeg: number;
+  };
+  meteor: {
+    intervalSec: number; count: number; launchIntervalSec: number; warningSec: number;
+    radiusPx: number; damage: number; poolDurationSec: number; poolTickSec: number; poolDamage: number;
+  };
+  collapse: {
+    intervalSec: number; warningSec: number; pullSpeedPxPerSec: number;
+    radiusPx: number; safeRadiusPx: number; damage: number;
+  };
+  audio: {
+    fissureFrequencyHz: number; fissureDurationSec: number;
+    meteorFrequencyHz: number; meteorDurationSec: number;
+    collapseLowFrequencyHz: number; collapseHighFrequencyHz: number;
+    collapseLowDurationSec: number; collapseHighDurationSec: number;
+  };
+  visuals: {
+    impactDurationSec: number; warningAlpha: number; impactAlpha: number; poolAlpha: number;
+    fissureCoreAlpha: number; meteorOutlineAlpha: number; lavaPoolOutlineAlpha: number;
+    collapseBoundaryAlpha: number; impactFadeRatio: number;
+    meteorDropHeightPx: number; meteorSpriteRadiusPx: number; meteorTailLengthPx: number;
+    lineWidthPx: number; runeCount: number; impactParticleCount: number;
+    fissureWarningAlphaBase: number; fissureWarningAlphaGain: number; fissureCoreRadiusRatio: number;
+    meteorWarningAlphaGain: number; meteorWarningRingMinRatio: number;
+    meteorWarningRingProgressRatio: number; meteorImpactRingMinRatio: number;
+    lavaPoolInnerRingRatio: number; collapseWarningAlphaBase: number; collapseWarningAlphaGain: number;
+    particleSpeedMinimumPxPerSec: number; particleSpeedMaximumPxPerSec: number;
+    particleLifeMinimumSec: number; particleLifeMaximumSec: number;
+    particleSizeMinimumPx: number; particleSizeMaximumPx: number;
+    particleGravityPxPerSecSquared: number; particleDragPct: number; particleSpawnRadiusPct: number;
   };
 }
 

@@ -1,4 +1,7 @@
 import type { AudioContextPort } from "./AudioContextPort";
+import { waves } from "../../config";
+
+const bossSkillAudio = waves.boss.skills.audio;
 
 export type SoundCue =
   | "click"
@@ -9,6 +12,9 @@ export type SoundCue =
   | "explosion"
   | "player_hit"
   | "boss_warning"
+  | "boss_fissure"
+  | "boss_meteor"
+  | "boss_collapse"
   | "boss_phase"
   | "boss_kill"
   | "victory"
@@ -35,6 +41,12 @@ const SOUND_CUES: Readonly<Record<SoundCue, readonly Tone[]>> = {
   explosion: [{ frequency: 95, durationSec: 0.24, waveform: "sawtooth" }],
   player_hit: [{ frequency: 140, durationSec: 0.13, waveform: "square" }],
   boss_warning: [{ frequency: 165, durationSec: 0.28, waveform: "sawtooth" }],
+  boss_fissure: [{ frequency: bossSkillAudio.fissureFrequencyHz, durationSec: bossSkillAudio.fissureDurationSec, waveform: "triangle" }],
+  boss_meteor: [{ frequency: bossSkillAudio.meteorFrequencyHz, durationSec: bossSkillAudio.meteorDurationSec, waveform: "sawtooth" }],
+  boss_collapse: [
+    { frequency: bossSkillAudio.collapseLowFrequencyHz, durationSec: bossSkillAudio.collapseLowDurationSec, waveform: "sine" },
+    { frequency: bossSkillAudio.collapseHighFrequencyHz, durationSec: bossSkillAudio.collapseHighDurationSec, waveform: "triangle" },
+  ],
   boss_phase: [
     { frequency: 70, durationSec: 0.42, waveform: "sawtooth" },
     { frequency: 110, durationSec: 0.3, waveform: "square" },
