@@ -10,7 +10,9 @@ export type BattlePlayerDamageSource =
   | "collision"
   | "projectile"
   | "boss_red_area"
-  | "self_destruct";
+  | "self_destruct"
+  | "boss_barrage"
+  | "boss_charge";
 
 export interface BattleResult {
   readonly outcome: Exclude<BattleOutcome, "running">;
@@ -24,7 +26,8 @@ export interface BattleResult {
   readonly timedOutTaskIds: readonly string[];
   readonly damageBySource: Readonly<Record<BattleDamageSource, number>>;
   readonly damageSharePct: Readonly<Record<BattleDamageSource, number>>;
-  readonly damageTakenBySource: Readonly<Record<BattlePlayerDamageSource, number>>;
+  /** Sources added after V1.0 (`boss_barrage`, `boss_charge`) may be absent in older fixtures. */
+  readonly damageTakenBySource: Readonly<Partial<Record<BattlePlayerDamageSource, number>>>;
   readonly damageByWeapon: Readonly<Partial<Record<WeaponId, number>>>;
   readonly weaponDamageSharePct: Readonly<Partial<Record<WeaponId, number>>>;
   readonly bossKillSeconds?: number;
@@ -32,6 +35,8 @@ export interface BattleResult {
   readonly bossRedAreaAttackCount: number;
   readonly bossRedAreaHitCount: number;
   readonly bossRedAreaMitigatedHitCount: number;
+  /** 0 when the Boss never appeared, 1 for the first phase, 2 after the phase-two transition. */
+  readonly bossPhaseReached?: number;
 }
 
 export interface BattlePlayerSnapshot {
@@ -55,6 +60,8 @@ export interface BattleEnemySnapshot {
   readonly currentHp: number;
   readonly maxHp: number;
   readonly healthMultiplier: number;
+  /** Damage reduction in percent, present only when above zero (Boss arrival aura, V1.1). */
+  readonly damageReductionPct?: number;
   readonly selfDestruct?: {
     readonly state: "primed";
     readonly secondsRemaining: number;
@@ -66,6 +73,24 @@ export interface BattleEnemySnapshot {
     readonly radiusPx: number;
     readonly secondsRemaining: number;
   };
+  readonly boss?: BattleBossStateSnapshot;
+}
+
+export interface BattleBossChargeSnapshot {
+  readonly state: "windup" | "dashing";
+  readonly from: Vector2;
+  readonly to: Vector2;
+  /** Remaining windup seconds; 0 while dashing. */
+  readonly secondsRemaining: number;
+  readonly windupSeconds: number;
+  readonly widthPx: number;
+}
+
+export interface BattleBossStateSnapshot {
+  readonly phase: 1 | 2;
+  readonly transitionSecondsRemaining: number;
+  readonly transitionDurationSeconds: number;
+  readonly charge?: BattleBossChargeSnapshot;
 }
 
 export interface BattleArenaObstacleSnapshot {
@@ -124,6 +149,8 @@ export interface BattleAttackSnapshot {
   readonly phase: "pending" | "impact";
   readonly weaponId?: WeaponId;
   readonly attackKind?: WeaponAttackKind;
+  /** Set for Boss ring-barrage projectiles so they can be drawn differently. */
+  readonly enemyAttackKind?: "boss_barrage";
 }
 
 export interface BattleExperienceOrbSnapshot {
@@ -202,8 +229,18 @@ export interface BattleSnapshot {
   readonly result?: BattleResult;
 }
 
+/** `throw` stops on the first non-finite value (tests). `report` repairs the state and keeps running (game builds). */
+export type BattleNumericGuardMode = "throw" | "report";
+
+export interface BattleSnapshotOptions {
+  /** Interpolate moving entities between the previous and current fixed step for smooth rendering. */
+  readonly interpolate?: boolean;
+}
+
 export interface BattleEngineOptions {
   readonly seed: number;
+  readonly numericGuard?: BattleNumericGuardMode;
+  readonly onNumericFault?: (description: string) => void;
   readonly autoPlay?: boolean;
   readonly autoMovement?: boolean;
   readonly skillLoadout?: readonly [string, string];

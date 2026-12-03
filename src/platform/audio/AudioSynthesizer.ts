@@ -9,6 +9,7 @@ export type SoundCue =
   | "explosion"
   | "player_hit"
   | "boss_warning"
+  | "boss_phase"
   | "boss_kill"
   | "victory"
   | "defeat";
@@ -34,6 +35,11 @@ const SOUND_CUES: Readonly<Record<SoundCue, readonly Tone[]>> = {
   explosion: [{ frequency: 95, durationSec: 0.24, waveform: "sawtooth" }],
   player_hit: [{ frequency: 140, durationSec: 0.13, waveform: "square" }],
   boss_warning: [{ frequency: 165, durationSec: 0.28, waveform: "sawtooth" }],
+  boss_phase: [
+    { frequency: 70, durationSec: 0.42, waveform: "sawtooth" },
+    { frequency: 110, durationSec: 0.3, waveform: "square" },
+    { frequency: 220, durationSec: 0.36, waveform: "sawtooth" },
+  ],
   boss_kill: [
     { frequency: 440, durationSec: 0.12, waveform: "triangle" },
     { frequency: 660, durationSec: 0.18, waveform: "triangle" },

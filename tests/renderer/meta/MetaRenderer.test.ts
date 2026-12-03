@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { talents } from "../../../src/config";
+import { createDefaultSave } from "../../../src/core/meta";
 import { MetaInputController } from "../../../src/renderer/meta/MetaInputController";
 import { calculateMetaLayout } from "../../../src/renderer/meta/MetaLayout";
 import { MetaRenderer } from "../../../src/renderer/meta/MetaRenderer";
@@ -15,7 +16,7 @@ const viewport: UiViewport = {
 
 describe("MetaRenderer layout and input", () => {
   it("keeps the title, menu controls, talent rows, and back button inside the safe screen", () => {
-    const save = talents.save.defaultValue;
+    const save = createDefaultSave();
     const menu = calculateMetaLayout("menu", viewport, save);
     const talentPage = calculateMetaLayout("talents", viewport, save);
     const capsuleBottom = viewport.menuButtonRect!.y + viewport.menuButtonRect!.height;
@@ -29,10 +30,9 @@ describe("MetaRenderer layout and input", () => {
     expect(menu.buttons.filter(({ action }) => action.type !== "open_age_rating")
       .every(({ rect }) => !rectanglesOverlap(rect, menu.healthNotice!))).toBe(true);
     const talentButton = menu.buttons.find(({ action }) => action.type === "open_talents")!;
-    const settingButtons = menu.buttons.filter(({ action }) =>
-      action.type === "toggle_setting",
-    );
-    expect(settingButtons[0]!.rect.y - (talentButton.rect.y + talentButton.rect.height)).toBe(12);
+    const settingsButton = menu.buttons.find(({ action }) => action.type === "open_settings")!;
+    expect(settingsButton.rect.y - (talentButton.rect.y + talentButton.rect.height)).toBe(12);
+    expect(menu.buttons.some(({ action }) => action.type === "toggle_setting")).toBe(false);
     expect(menu.healthNotice!.y + menu.healthNotice!.height).toBeLessThanOrEqual(menu.height);
     expect(talentPage.talentRows).toHaveLength(5);
     expect(talentPage.talentRows.every(({ rect }) =>
@@ -57,8 +57,8 @@ describe("MetaRenderer layout and input", () => {
         width: nextViewport.menuButtonRect!.width,
         height: nextViewport.menuButtonRect!.height,
       };
-      const menu = calculateMetaLayout("menu", nextViewport, talents.save.defaultValue);
-      const talentPage = calculateMetaLayout("talents", nextViewport, talents.save.defaultValue);
+      const menu = calculateMetaLayout("menu", nextViewport, createDefaultSave());
+      const talentPage = calculateMetaLayout("talents", nextViewport, createDefaultSave());
       const capsuleLogical = {
         x: capsule.x / menu.scale,
         y: capsule.y / menu.scale,
@@ -82,7 +82,7 @@ describe("MetaRenderer layout and input", () => {
 
   it("routes enabled menu and talent actions, blocking unaffordable upgrades", () => {
     const input = new MetaInputController();
-    const save = { ...talents.save.defaultValue, gold: 50 };
+    const save = { ...createDefaultSave(), gold: 50 };
     const layout = calculateMetaLayout("talents", viewport, save);
     input.setLayout(layout);
     const firstButton = layout.buttons[0]!;
@@ -91,7 +91,7 @@ describe("MetaRenderer layout and input", () => {
     input.handle({ type: "down", pointerId: 1, x, y });
     expect(input.handle({ type: "up", pointerId: 1, x, y })).toEqual({ type: "upgrade_talent", talentId: "t_hp" });
 
-    const poorLayout = calculateMetaLayout("talents", viewport, talents.save.defaultValue);
+    const poorLayout = calculateMetaLayout("talents", viewport, createDefaultSave());
     input.setLayout(poorLayout);
     const unaffordable = poorLayout.buttons[0]!;
     const poorX = (unaffordable.rect.x + unaffordable.rect.width / 2) * poorLayout.scale;
@@ -105,7 +105,7 @@ describe("MetaRenderer layout and input", () => {
     const gradient = { addColorStop: () => undefined };
     const context = new Proxy({} as Record<string, unknown>, {
       get(_target, property) {
-        if (property === "createRadialGradient") return () => gradient;
+        if (property === "createRadialGradient" || property === "createLinearGradient") return () => gradient;
         if (property === "shadowBlur") return 0;
         return () => undefined;
       },
@@ -116,8 +116,15 @@ describe("MetaRenderer layout and input", () => {
       },
     }) as unknown as CanvasRenderingContext2D;
     const renderer = new MetaRenderer(context, viewport);
-    renderer.render("menu", talents.save.defaultValue);
-    renderer.render("talents", talents.save.defaultValue);
+    renderer.render("menu", createDefaultSave());
+    renderer.render("talents", createDefaultSave());
+    renderer.render("settings", createDefaultSave(), { statusMessage: "存档码已复制到剪贴板。" });
+    renderer.render("settings", createDefaultSave(), {
+      pendingImport: {
+        current: { gold: 0, talents: createDefaultSave().talents, bestSurvivalSec: 0, totalClears: 0 },
+        incoming: { gold: 500, talents: { t_hp: 2, t_atk: 1, t_spd: 0, t_pickup: 0, t_luck: 0 }, bestSurvivalSec: 300, totalClears: 1 },
+      },
+    });
     expect(shadowBlurWrites).toBe(0);
   });
 });

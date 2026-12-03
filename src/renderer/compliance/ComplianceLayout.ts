@@ -1,4 +1,4 @@
-import { calculateTopBarInsets, clampDevicePixelRatio } from "../../platform/geometry";
+import { calculateTopBarInsets, clampDevicePixelRatio, logicalSafeAreaInsets } from "../../platform/geometry";
 import { waves } from "../../config";
 import type { UiRect, UiViewport } from "../ui/UiLayout";
 import type { CompliancePanelKind } from "./ComplianceState";
@@ -9,7 +9,7 @@ const GAP = 8;
 const PANEL_WIDTH = 480;
 const PANEL_HEIGHTS: Readonly<Record<CompliancePanelKind, number>> = {
   age_rating: 318,
-  privacy: 354,
+  privacy: 368,
 };
 const BUTTON_HEIGHT = 46;
 
@@ -56,6 +56,7 @@ const PANEL_CONTENT: Readonly<Record<CompliancePanelKind, {
       "我们不收集、不上传任何个人信息。",
       "游戏进度仅保存在你使用的设备本地。",
       "隐私确认记录也保存在设备本地。",
+      "只有你点击“导出存档码”时才会写入剪贴板。",
     ],
     action: "acknowledge_privacy",
     label: "同意并继续",
@@ -84,9 +85,12 @@ export function calculateComplianceLayout(
   const capsuleSafeTop = logicalCapsule
     ? Math.max(insets.top, logicalCapsule.y + logicalCapsule.height + GAP)
     : insets.top;
-  const panelHeight = Math.max(0, Math.min(PANEL_HEIGHTS[kind], height - capsuleSafeTop - 16));
-  const panelY = Math.max(capsuleSafeTop, (height - panelHeight) / 2);
-  const panelWidth = Math.max(0, Math.min(width - EDGE * 2, PANEL_WIDTH));
+  const side = logicalSafeAreaInsets(viewport.safeAreaInsets, scale);
+  const sideEdge = Math.max(EDGE, side.left, side.right);
+  const bottomPadding = Math.max(16, side.bottom);
+  const panelHeight = Math.max(0, Math.min(PANEL_HEIGHTS[kind], height - capsuleSafeTop - bottomPadding));
+  const panelY = Math.max(capsuleSafeTop, Math.min((height - panelHeight) / 2, height - bottomPadding - panelHeight));
+  const panelWidth = Math.max(0, Math.min(width - sideEdge * 2, PANEL_WIDTH));
   const panel = { x: (width - panelWidth) / 2, y: panelY, width: panelWidth, height: panelHeight };
   const content = PANEL_CONTENT[kind];
   const button = {

@@ -176,4 +176,96 @@ describe("UI input controller", () => {
       expect(controller.handle({ type: "up", pointerId: 30 + index, ...point })).toEqual(action);
     }
   });
+
+  it("routes the attribute entry and blocks joystick and skill input while the panel is open", () => {
+    const viewport = createViewport();
+    const snapshot = createSnapshot({
+      player: {
+        ...createSnapshot().player,
+        skills: [
+          { skillId: "s_holy", phase: "ready", durationRemainingSec: 0, cooldownRemainingSec: 0, reflectionLayers: 0 },
+        ],
+      },
+    });
+    const controller = new UiInputController();
+    const idle = calculateUiLayout(viewport, snapshot);
+    controller.setLayout(idle);
+    const openPoint = {
+      x: (idle.attributesButton!.rect.x + idle.attributesButton!.rect.width / 2) * idle.scale,
+      y: (idle.attributesButton!.rect.y + idle.attributesButton!.rect.height / 2) * idle.scale,
+    };
+    controller.handle({ type: "down", pointerId: 1, ...openPoint });
+    expect(controller.handle({ type: "up", pointerId: 1, ...openPoint }))
+      .toEqual({ type: "open_attributes" });
+
+    const open = calculateUiLayout(viewport, snapshot, true);
+    controller.setLayout(open);
+    controller.handle({ type: "down", pointerId: 2, x: 100, y: 250 });
+    const skill = open.skills[0]!;
+    controller.handle({
+      type: "down",
+      pointerId: 3,
+      x: skill.center.x * open.scale,
+      y: skill.center.y * open.scale,
+    });
+    expect(controller.movement).toEqual({ x: 0, y: 0 });
+    expect(controller.joystick).toBeUndefined();
+    expect(controller.handle({
+      type: "up",
+      pointerId: 3,
+      x: skill.center.x * open.scale,
+      y: skill.center.y * open.scale,
+    })).toBeUndefined();
+
+    const close = open.attributesPanel!.close!.rect;
+    const closePoint = {
+      x: (close.x + close.width / 2) * open.scale,
+      y: (close.y + close.height / 2) * open.scale,
+    };
+    controller.handle({ type: "down", pointerId: 4, ...closePoint });
+    expect(controller.handle({ type: "up", pointerId: 4, ...closePoint }))
+      .toEqual({ type: "close_attributes" });
+  });
+
+  it("keeps joystick, skill, and pause inputs live while the Tab peek is visible", () => {
+    const snapshot = createSnapshot({
+      player: {
+        ...createSnapshot().player,
+        skills: [
+          { skillId: "s_holy", phase: "ready", durationRemainingSec: 0, cooldownRemainingSec: 0, reflectionLayers: 0 },
+        ],
+      },
+    });
+    const controller = new UiInputController();
+    const idle = calculateUiLayout(createViewport(), snapshot);
+    controller.setLayout(idle);
+    controller.handle({ type: "down", pointerId: 1, x: 100, y: 250 });
+    controller.handle({ type: "move", pointerId: 1, x: 140, y: 250 });
+    expect(controller.movement.x).toBeGreaterThan(0);
+
+    const peek = calculateUiLayout(createViewport(), snapshot, "peek");
+    controller.setLayout(peek);
+    expect(controller.movement.x).toBeGreaterThan(0);
+    const skill = peek.skills[0]!;
+    const skillPoint = {
+      x: skill.center.x * peek.scale,
+      y: skill.center.y * peek.scale,
+    };
+    controller.handle({ type: "down", pointerId: 2, ...skillPoint });
+    expect(controller.handle({ type: "up", pointerId: 2, ...skillPoint }))
+      .toEqual({ type: "activate_skill", skillId: "s_holy" });
+
+    const pausePoint = {
+      x: (peek.pause.rect.x + peek.pause.rect.width / 2) * peek.scale,
+      y: (peek.pause.rect.y + peek.pause.rect.height / 2) * peek.scale,
+    };
+    controller.handle({ type: "down", pointerId: 3, ...pausePoint });
+    expect(controller.handle({ type: "up", pointerId: 3, ...pausePoint })).toEqual({ type: "pause" });
+
+    const hidden = calculateUiLayout(createViewport(), snapshot);
+    controller.setLayout(hidden);
+    expect(controller.movement.x).toBeGreaterThan(0);
+    controller.handle({ type: "up", pointerId: 1, x: 140, y: 250 });
+    expect(controller.movement).toEqual({ x: 0, y: 0 });
+  });
 });

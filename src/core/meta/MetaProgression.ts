@@ -2,6 +2,17 @@ import { talents as talentConfig } from "../../config";
 import type { BattleResult } from "../battle";
 
 export type TalentLevels = Readonly<Record<string, number>>;
+export type QualitySetting = "high" | "low";
+export type JoystickModeSetting = "floating" | "fixed";
+
+export interface SaveSettings {
+  readonly sfx: boolean;
+  readonly vibrate: boolean;
+  readonly quality: QualitySetting;
+  readonly screenShake: boolean;
+  readonly damageNumbers: boolean;
+  readonly joystickMode: JoystickModeSetting;
+}
 
 export interface SaveData {
   readonly schemaVersion: number;
@@ -15,10 +26,15 @@ export interface SaveData {
   };
   readonly bestSurvivalSec: number;
   readonly totalClears: number;
-  readonly settings: {
-    readonly sfx: boolean;
-    readonly vibrate: boolean;
-  };
+  readonly settings: SaveSettings;
+}
+
+/** Device-independent progress carried by a save code. */
+export interface SaveProgress {
+  readonly gold: number;
+  readonly talents: SaveData["talents"];
+  readonly bestSurvivalSec: number;
+  readonly totalClears: number;
 }
 
 export interface SaveStoragePort {
@@ -27,9 +43,13 @@ export interface SaveStoragePort {
 }
 
 export type TalentId = keyof SaveData["talents"];
-export type SaveSetting = keyof SaveData["settings"];
+export type SaveSetting = keyof SaveSettings;
+export type ToggleSetting = "sfx" | "vibrate" | "screenShake" | "damageNumbers";
+export type CycleSetting = "quality" | "joystickMode";
 
-const TALENT_IDS: readonly TalentId[] = ["t_hp", "t_atk", "t_spd", "t_pickup", "t_luck"];
+export const TALENT_IDS: readonly TalentId[] = ["t_hp", "t_atk", "t_spd", "t_pickup", "t_luck"];
+export const QUALITY_SETTINGS: readonly QualitySetting[] = ["high", "low"];
+export const JOYSTICK_MODE_SETTINGS: readonly JoystickModeSetting[] = ["floating", "fixed"];
 
 export class MetaProgression {
   private saveValue: SaveData;
@@ -42,6 +62,15 @@ export class MetaProgression {
 
   get save(): SaveData {
     return cloneSave(this.saveValue);
+  }
+
+  get progress(): SaveProgress {
+    return {
+      gold: this.saveValue.gold,
+      talents: { ...this.saveValue.talents },
+      bestSurvivalSec: this.saveValue.bestSurvivalSec,
+      totalClears: this.saveValue.totalClears,
+    };
   }
 
   purchaseTalent(talentId: TalentId): { readonly purchased: boolean; readonly cost: number } {
@@ -59,11 +88,23 @@ export class MetaProgression {
     return { purchased: true, cost };
   }
 
-  updateSetting(setting: SaveSetting, value: boolean): void {
+  updateSetting<Key extends SaveSetting>(setting: Key, value: SaveSettings[Key]): void {
     this.saveValue = {
       ...this.saveValue,
-      settings: { ...this.saveValue.settings, [setting]: value },
+      settings: sanitizeSettings({ ...this.saveValue.settings, [setting]: value }),
     };
+    this.persist();
+  }
+
+  /** Replaces gold, talents, and records with imported progress. Settings stay on this device. */
+  replaceProgress(progress: SaveProgress): void {
+    this.saveValue = sanitizeSave({
+      ...this.saveValue,
+      gold: progress.gold,
+      talents: { ...progress.talents },
+      bestSurvivalSec: progress.bestSurvivalSec,
+      totalClears: progress.totalClears,
+    });
     this.persist();
   }
 
@@ -91,14 +132,21 @@ export class MetaProgression {
   }
 }
 
+/**
+ * Validates a stored save. Current-version saves are sanitized field by field; versions listed in
+ * `migratableSchemaVersions` keep their progress and gain default values for new settings; anything
+ * else falls back to the default save.
+ */
 export function sanitizeSave(value: unknown): SaveData {
   const defaults = talentConfig.save.defaultValue;
-  if (!isRecord(value) || value.schemaVersion !== talentConfig.save.schemaVersion) {
+  if (!isRecord(value) || typeof value.schemaVersion !== "number" || (
+    value.schemaVersion !== talentConfig.save.schemaVersion &&
+    !talentConfig.save.migratableSchemaVersions.includes(value.schemaVersion)
+  )) {
     return cloneDefaultSave();
   }
 
   const storedTalents = isRecord(value.talents) ? value.talents : {};
-  const storedSettings = isRecord(value.settings) ? value.settings : {};
   const levels = Object.fromEntries(TALENT_IDS.map((id) => [
     id,
     sanitizeTalentLevel(storedTalents[id], defaults.talents[id]),
@@ -110,13 +158,33 @@ export function sanitizeSave(value: unknown): SaveData {
     talents: levels,
     bestSurvivalSec: sanitizeCounter(value.bestSurvivalSec, defaults.bestSurvivalSec),
     totalClears: sanitizeCounter(value.totalClears, defaults.totalClears),
-    settings: {
-      sfx: typeof storedSettings.sfx === "boolean" ? storedSettings.sfx : defaults.settings.sfx,
-      vibrate: typeof storedSettings.vibrate === "boolean"
-        ? storedSettings.vibrate
-        : defaults.settings.vibrate,
-    },
+    settings: sanitizeSettings(isRecord(value.settings) ? value.settings : {}),
   };
+}
+
+export function sanitizeSettings(stored: Readonly<Record<string, unknown>>): SaveSettings {
+  const defaults = talentConfig.save.defaultValue.settings;
+  const bool = (key: ToggleSetting): boolean =>
+    typeof stored[key] === "boolean" ? stored[key] as boolean : defaults[key];
+  return {
+    sfx: bool("sfx"),
+    vibrate: bool("vibrate"),
+    quality: QUALITY_SETTINGS.includes(stored.quality as QualitySetting)
+      ? stored.quality as QualitySetting
+      : defaults.quality as QualitySetting,
+    screenShake: bool("screenShake"),
+    damageNumbers: bool("damageNumbers"),
+    joystickMode: JOYSTICK_MODE_SETTINGS.includes(stored.joystickMode as JoystickModeSetting)
+      ? stored.joystickMode as JoystickModeSetting
+      : defaults.joystickMode as JoystickModeSetting,
+  };
+}
+
+/** Returns the next value of a two-state setting, e.g. high → low → high. */
+export function nextCycleValue<Key extends CycleSetting>(setting: Key, current: SaveSettings[Key]): SaveSettings[Key] {
+  const values = (setting === "quality" ? QUALITY_SETTINGS : JOYSTICK_MODE_SETTINGS) as readonly SaveSettings[Key][];
+  const index = values.indexOf(current);
+  return values[(index + 1) % values.length]!;
 }
 
 function storageRead(storage: SaveStoragePort): unknown {
@@ -147,7 +215,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function cloneDefaultSave(): SaveData {
-  return cloneSave(talentConfig.save.defaultValue);
+  return sanitizeSave({ ...talentConfig.save.defaultValue });
+}
+
+/** A typed copy of the configured default save. */
+export function createDefaultSave(): SaveData {
+  return cloneDefaultSave();
 }
 
 function cloneSave(save: SaveData): SaveData {

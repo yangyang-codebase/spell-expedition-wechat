@@ -68,7 +68,7 @@ describe("UI layout", () => {
     expect(layout.scale).toBeCloseTo(1.6);
     expect(layout.pixelScale).toBeCloseTo(3.2);
     expect(layout.modal?.rect.x).toBeGreaterThanOrEqual(0);
-    expect(layout.modal?.buttons).toHaveLength(3);
+    expect(layout.modal?.buttons).toHaveLength(4);
     expect(layout.hud.width).toBeGreaterThanOrEqual(0);
     expect(layout.timer.width).toBeGreaterThanOrEqual(0);
     expect(layout.task?.width ?? 0).toBeGreaterThanOrEqual(0);
@@ -177,6 +177,7 @@ describe("UI layout", () => {
       }]) {
         const layout = calculateUiLayout(viewport, createSnapshot({ pendingModal }));
         const modal = layout.modal!;
+        expect(layout.attributesButton).toBeUndefined();
         expect(modal.rect.x).toBeGreaterThanOrEqual(0);
         expect(modal.rect.y).toBeGreaterThanOrEqual(0);
         expect(modal.rect.x + modal.rect.width).toBeLessThanOrEqual(layout.width);
@@ -202,6 +203,81 @@ describe("UI layout", () => {
           );
         }
       }
+    }
+  });
+
+  it("places the attribute entry beside pause and keeps the panel inside all safe edges", () => {
+    const viewports = [
+      createViewport(),
+      {
+        ...createViewport(),
+        width: 844,
+        height: 390,
+        safeAreaTop: 0,
+        menuButtonRect: { x: 844 - 47 - 96, y: 10, width: 87, height: 32 },
+        safeAreaInsets: { left: 47, right: 47, bottom: 21 },
+      },
+    ];
+
+    for (const viewport of viewports) {
+      const idle = calculateUiLayout(viewport, createSnapshot());
+      expect(idle.attributesButton).toBeDefined();
+      expect(idle.attributesButton!.rect.x + idle.attributesButton!.rect.width)
+        .toBeLessThan(idle.pause.rect.x);
+      expect(rectanglesOverlap(idle.attributesButton!.rect, idle.pause.rect)).toBe(false);
+      expect(rectanglesOverlap(idle.attributesButton!.rect, viewport.menuButtonRect!)).toBe(false);
+
+      const open = calculateUiLayout(viewport, createSnapshot({ pendingModal: { type: "pause" } }), true);
+      const panel = open.attributesPanel!.rect;
+      const scale = open.scale;
+      expect(open.modal).toBeUndefined();
+      expect(panel.x).toBeGreaterThanOrEqual((viewport.safeAreaInsets?.left ?? 0) / scale);
+      expect(panel.x + panel.width).toBeLessThanOrEqual(open.width - (viewport.safeAreaInsets?.right ?? 0) / scale);
+      expect(panel.y).toBeGreaterThanOrEqual(
+        viewport.menuButtonRect!.y / scale + viewport.menuButtonRect!.height / scale,
+      );
+      expect(panel.y + panel.height).toBeLessThanOrEqual(open.height - (viewport.safeAreaInsets?.bottom ?? 0) / scale);
+      expect(rectanglesOverlap(panel, {
+        x: viewport.menuButtonRect!.x / scale,
+        y: viewport.menuButtonRect!.y / scale,
+        width: viewport.menuButtonRect!.width / scale,
+        height: viewport.menuButtonRect!.height / scale,
+      })).toBe(false);
+      const capsuleSafeTop = Math.max(
+        viewport.safeAreaTop / scale,
+        viewport.menuButtonRect!.y / scale + viewport.menuButtonRect!.height / scale + 8,
+      );
+      const weaponChipsBottom = Math.max(...open.weaponChips.map((chip) => chip.y + chip.height));
+      expect(panel.y).toBeGreaterThanOrEqual(Math.max(capsuleSafeTop, weaponChipsBottom + 4));
+      expect(open.attributesPanel!.close!.rect.x + open.attributesPanel!.close!.rect.width)
+        .toBeLessThanOrEqual(panel.x + panel.width);
+    }
+  });
+
+  it("lays out Tab peek without a close button and gives priority to gameplay modals", () => {
+    for (const viewport of [
+      createViewport(),
+      {
+        ...createViewport(),
+        width: 844,
+        height: 390,
+        safeAreaTop: 0,
+        menuButtonRect: { x: 844 - 47 - 96, y: 10, width: 87, height: 32 },
+        safeAreaInsets: { left: 47, right: 47, bottom: 21 },
+      },
+    ]) {
+      const peek = calculateUiLayout(viewport, createSnapshot(), "peek");
+      expect(peek.attributesMode).toBe("peek");
+      expect(peek.attributesOpen).toBe(true);
+      expect(peek.attributesPanel?.close).toBeUndefined();
+      expect(peek.modal).toBeUndefined();
+
+      const upgrade = calculateUiLayout(viewport, createSnapshot({
+        pendingModal: { type: "upgrade_choice", cards: [] },
+      }), "peek");
+      expect(upgrade.attributesOpen).toBe(false);
+      expect(upgrade.attributesPanel).toBeUndefined();
+      expect(upgrade.modal?.modal.type).toBe("upgrade_choice");
     }
   });
 });

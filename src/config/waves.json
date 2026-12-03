@@ -269,17 +269,17 @@
         },
         "slabShadeAlphaPct": 35,
         "patternSeed": 90125,
-        "baseColor": "#17141d",
-        "seamColor": "#0b0a10",
-        "stoneColor": "#29242e",
-        "gravelColor": "#403944",
-        "crackColor": "#100e16",
-        "mossColor": "rgba(67, 74, 50, 0.28)",
-        "pillarTopColor": "#56505a",
-        "pillarSideColor": "#28242e",
-        "pillarDarkSideColor": "#17151d",
-        "pillarEdgeColor": "#756c72",
-        "spawnNestColor": "#873e36",
+        "baseColor": "#1E1916",
+        "seamColor": "#100C0A",
+        "stoneColor": "#2A2320",
+        "gravelColor": "#4A3F37",
+        "crackColor": "#0C0908",
+        "mossColor": "rgba(66, 74, 40, 0.16)",
+        "pillarTopColor": "#4E443C",
+        "pillarSideColor": "#2A2320",
+        "pillarDarkSideColor": "#17120F",
+        "pillarEdgeColor": "#6E6358",
+        "spawnNestColor": "#8E1B1B",
         "spawnNestRadiusPx": 44,
         "spawnNestCoreRadiusPx": 14,
         "spawnNestIdleAlphaPct": 42,
@@ -288,16 +288,16 @@
         "spawnNestHeightRatio": 0.72,
         "spawnNestPulseCyclesPerSecond": 1.6,
         "spawnNestRuneRotationRadPerSec": 1.8,
-        "wallTopColor": "#554d52",
-        "wallFaceColor": "#39343a",
-        "wallSeamColor": "#211e24",
-        "wallEdgeColor": "#6a6061",
-        "rockColor": "#454047",
-        "rockHighlightColor": "#59515a",
-        "rootShadowColor": "#151319",
-        "deadwoodColor": "#332e35",
-        "landmarkColor": "#4a4148",
-        "landmarkDetailColor": "#29242c",
+        "wallTopColor": "#4A4038",
+        "wallFaceColor": "#332B26",
+        "wallSeamColor": "#17120F",
+        "wallEdgeColor": "#6E6358",
+        "rockColor": "#3E3530",
+        "rockHighlightColor": "#564A41",
+        "rootShadowColor": "#0E0B0A",
+        "deadwoodColor": "#2B221C",
+        "landmarkColor": "#3E3530",
+        "landmarkDetailColor": "#211A16",
         "deadwoodBranchCount": 7,
         "deadwoodBranchLengthPx": 54,
         "deadwoodBranchWidthPx": 6,
@@ -316,9 +316,9 @@
         "crackWidthPx": 2,
         "crackBendRatio": 0.4,
         "crackEndRatio": 1,
-        "baseColor": "#39333b",
-        "seamColor": "#15131a",
-        "crackColor": "#100e14"
+        "baseColor": "#332A25",
+        "seamColor": "#120E0C",
+        "crackColor": "#0C0908"
       },
       "wallSpriteSizePx": 104,
       "deadwoodSpriteSizePx": 68,
@@ -559,7 +559,7 @@
       "kind": "normal",
       "health": 130,
       "moveSpeedPxPerSec": 52,
-        "collisionDamage": 10,
+      "collisionDamage": 10,
       "attackIntervalSec": 1.5,
       "attackRangePx": 26,
       "radiusPx": 14,
@@ -571,7 +571,7 @@
       "kind": "normal",
       "health": 100,
       "moveSpeedPxPerSec": 92,
-        "collisionDamage": 10,
+      "collisionDamage": 10,
       "attackIntervalSec": 1.2,
       "attackRangePx": 24,
       "radiusPx": 11,
@@ -583,7 +583,7 @@
       "kind": "normal",
       "health": 145,
       "moveSpeedPxPerSec": 38,
-        "collisionDamage": 14,
+      "collisionDamage": 14,
       "attackIntervalSec": 3.2,
       "attackRangePx": 230,
       "projectileSpeedPxPerSec": 210,
@@ -596,7 +596,7 @@
       "kind": "normal",
       "health": 360,
       "moveSpeedPxPerSec": 32,
-        "collisionDamage": 18,
+      "collisionDamage": 18,
       "attackIntervalSec": 1.8,
       "attackRangePx": 32,
       "radiusPx": 20,
@@ -608,7 +608,7 @@
       "kind": "elite",
       "health": 1450,
       "moveSpeedPxPerSec": 42,
-        "collisionDamage": 24,
+      "collisionDamage": 24,
       "attackIntervalSec": 2.4,
       "attackRangePx": 34,
       "radiusPx": 24,
@@ -619,9 +619,9 @@
     {
       "id": "bomber",
       "kind": "normal",
-            "health": 95,
+      "health": 95,
       "moveSpeedPxPerSec": 72,
-        "collisionDamage": 12,
+      "collisionDamage": 12,
       "attackIntervalSec": 2,
       "attackRangePx": 24,
       "radiusPx": 16,
@@ -632,7 +632,7 @@
   ],
   "boss": {
     "id": "final_boss",
-    "health": 100000,
+    "health": 200000,
     "moveSpeedPxPerSec": 28,
     "collisionDamage": 34,
     "attackIntervalSec": 1.4,
@@ -642,10 +642,38 @@
     "goldDrop": 30,
     "spawnDistanceFromPlayerPx": 300,
     "redAreaAttack": {
-        "damage": 65,
+      "damage": 65,
       "radiusPx": 142,
       "warningDurationSec": 1.4,
       "intervalSec": 5.2
+    },
+    "phaseTwo": {
+      "triggerHealthPct": 50,
+      "transitionSec": 2,
+      "moveSpeedMultiplier": 1.3,
+      "redAreaIntervalMultiplier": 0.75,
+      "ringBarrage": {
+        "firstDelaySec": 1.5,
+        "intervalSec": 6,
+        "projectileCount": 16,
+        "volleyRotationRatio": 0.5,
+        "projectileSpeedPxPerSec": 170,
+        "rangePx": 560,
+        "damage": 22
+      },
+      "charge": {
+        "firstDelaySec": 4,
+        "intervalSec": 9,
+        "windupSec": 1.1,
+        "distancePx": 520,
+        "speedPxPerSec": 640,
+        "damage": 45
+      }
+    },
+    "damageReductionPct": 15,
+    "arrivalAura": {
+      "enemyHealthBonusPct": 10,
+      "enemyDamageReductionPct": 15
     }
   },
   "rewards": {
@@ -668,7 +696,7 @@
       "enemySpawnWeights": {
         "stalker": 0.55,
         "raider": 0.35,
-        "bomber": 0.10
+        "bomber": 0.1
       },
       "features": [
         "slow_melee_enemies",
@@ -688,10 +716,10 @@
         "bomber"
       ],
       "enemySpawnWeights": {
-        "stalker": 0.40,
+        "stalker": 0.4,
         "raider": 0.28,
         "ranger": 0.22,
-        "bomber": 0.10
+        "bomber": 0.1
       },
       "features": [
         "ranged_projectile_enemies"
@@ -721,9 +749,9 @@
       "enemySpawnWeights": {
         "stalker": 0.32,
         "raider": 0.22,
-        "ranger": 0.20,
+        "ranger": 0.2,
         "charger": 0.16,
-        "bomber": 0.10
+        "bomber": 0.1
       },
       "features": [
         "dense_mixed_swarm",
@@ -744,7 +772,34 @@
       "startSec": 450,
       "enemyTypeIds": [],
       "finalBossSpawnSec": 450,
-      "bossAttackWarning": "visible_red_area_marker"
+      "bossAttackWarning": "visible_red_area_marker",
+      "bossWaves": {
+        "firstDelaySec": 20,
+        "intervalSec": 20,
+        "phaseTwoIntervalSec": 15,
+        "riftCount": 3,
+        "packSize": {
+          "minimum": 6,
+          "maximum": 9
+        },
+        "enemyTypeIds": [
+          "stalker",
+          "raider",
+          "ranger",
+          "charger",
+          "bomber"
+        ],
+        "enemySpawnWeights": {
+          "stalker": 0.32,
+          "raider": 0.22,
+          "ranger": 0.2,
+          "charger": 0.16,
+          "bomber": 0.1
+        },
+        "eliteFirstDelaySec": 60,
+        "eliteIntervalSec": 60,
+        "eliteSpawnCount": 1
+      }
     }
   ]
 }

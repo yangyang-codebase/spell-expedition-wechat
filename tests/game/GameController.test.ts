@@ -89,6 +89,153 @@ describe("GameController", () => {
     game.destroy();
   });
 
+  it("freezes from the HUD attribute entry and returns to the fight after closing", () => {
+    const platform = new FakePlatformAdapter(createRenderContext().context);
+    const game = new GameController(platform, { seed: 111 });
+    startGame(platform, game);
+    clickMetaButton(platform, game.metaLayout, 0);
+    platform.stepFrame(0);
+    platform.stepFrame(1000);
+    const pausedAt = game.snapshot.elapsedSeconds;
+    const entry = game.layout.attributesButton;
+    if (!entry) throw new Error("The battle HUD should expose the attribute entry");
+    clickUiRect(platform, game.layout, entry.rect);
+
+    expect(game.layout.attributesOpen).toBe(true);
+    expect(game.snapshot.pendingModal?.type).toBe("pause");
+    const position = game.snapshot.player.position;
+    platform.emitDebugInput({ type: "movement", x: 1, y: 0 });
+    platform.stepFrame(4000);
+    expect(game.snapshot.elapsedSeconds).toBe(pausedAt);
+    expect(game.snapshot.player.position).toEqual(position);
+    expect(game.movement).toEqual({ x: 0, y: 0 });
+
+    platform.hide();
+    platform.show();
+    platform.stepFrame(9000);
+    expect(game.layout.attributesOpen).toBe(true);
+    expect(game.snapshot.pendingModal?.type).toBe("pause");
+    expect(game.snapshot.elapsedSeconds).toBe(pausedAt);
+    const panelClose = game.layout.attributesPanel!.close!.rect;
+    clickUiRect(platform, game.layout, panelClose);
+    expect(game.layout.attributesOpen).toBe(false);
+    expect(game.snapshot.pendingModal).toBeUndefined();
+    platform.stepFrame(9100);
+    expect(game.snapshot.elapsedSeconds).toBeGreaterThan(pausedAt);
+    game.destroy();
+  });
+
+  it("keeps the pause-page attribute modal open while Tab peek events are released", () => {
+    const platform = new FakePlatformAdapter(createRenderContext().context);
+    const game = new GameController(platform, { seed: 112 });
+    startGame(platform, game);
+    clickMetaButton(platform, game.metaLayout, 0);
+    game.battleEngine.pause();
+    platform.stepFrame(0);
+
+    clickButton(platform, game.layout, 3);
+    expect(game.layout.attributesOpen).toBe(true);
+    expect(game.layout.attributesMode).toBe("modal");
+    expect(game.snapshot.pendingModal?.type).toBe("pause");
+    platform.emitDebugInput({ type: "attributes_peek", active: true });
+    expect(game.layout.attributesOpen).toBe(true);
+    platform.emitDebugInput({ type: "attributes_peek", active: false });
+    expect(game.layout.attributesOpen).toBe(true);
+    expect(game.snapshot.pendingModal?.type).toBe("pause");
+
+    const panelClose = game.layout.attributesPanel!.close!.rect;
+    clickUiRect(platform, game.layout, panelClose);
+    expect(game.layout.attributesOpen).toBe(false);
+    expect(game.snapshot.pendingModal?.type).toBe("pause");
+    game.destroy();
+  });
+
+  it("shows attributes while Tab is held without pausing movement or skill input", () => {
+    const platform = new FakePlatformAdapter(createRenderContext().context);
+    const game = new GameController(platform, { seed: 113 });
+    startGame(platform, game);
+    clickMetaButton(platform, game.metaLayout, 0);
+    selectSkillsAtLevelFour(game);
+    platform.stepFrame(0);
+    const before = game.snapshot;
+
+    platform.emitDebugInput({ type: "attributes_peek", active: true });
+    expect(game.layout.attributesMode).toBe("peek");
+    expect(game.snapshot.pendingModal).toBeUndefined();
+    platform.emitDebugInput({ type: "movement", x: 1, y: 0 });
+    platform.emitDebugInput({ type: "activate_skill", slot: 0 });
+    platform.stepFrame(100);
+
+    expect(game.snapshot.elapsedSeconds).toBeGreaterThan(before.elapsedSeconds);
+    expect(game.snapshot.player.position.x).toBeGreaterThan(before.player.position.x);
+    expect(game.snapshot.player.skills[0]?.phase).toBe("active");
+    expect(game.layout.attributesMode).toBe("peek");
+
+    platform.emitDebugInput({ type: "attributes_peek", active: false });
+    expect(game.layout.attributesOpen).toBe(false);
+    expect(game.snapshot.pendingModal).toBeUndefined();
+    game.destroy();
+  });
+
+  it("closes held Tab peek when a gameplay modal or background pause interrupts it", () => {
+    const platform = new FakePlatformAdapter(createRenderContext().context);
+    const game = new GameController(platform, { seed: 114 });
+    startGame(platform, game);
+    clickMetaButton(platform, game.metaLayout, 0);
+    platform.stepFrame(0);
+    platform.emitDebugInput({ type: "attributes_peek", active: true });
+    game.battleEngine.grantExperience(game.snapshot.player.experienceToNextLevel);
+    platform.stepFrame(100);
+
+    expect(game.snapshot.pendingModal?.type).toBe("upgrade_choice");
+    expect(game.layout.attributesOpen).toBe(false);
+    platform.emitDebugInput({ type: "attributes_peek", active: false });
+    expect(game.snapshot.pendingModal?.type).toBe("upgrade_choice");
+
+    clickButton(platform, game.layout, 0);
+    platform.stepFrame(200);
+    platform.emitDebugInput({ type: "attributes_peek", active: true });
+    platform.hide();
+    expect(game.layout.attributesOpen).toBe(false);
+    expect(game.snapshot.pendingModal?.type).toBe("pause");
+    expect(game.movement).toEqual({ x: 0, y: 0 });
+    game.destroy();
+  });
+
+  it("resets both attribute states and pause-return state when restarting or returning to menu", () => {
+    const platform = new FakePlatformAdapter(createRenderContext().context);
+    const game = new GameController(platform, { seed: 115 });
+    const internals = game as unknown as {
+      startBattle(): void;
+      returnToMenu(): void;
+      attributesModalOpen: boolean;
+      attributesPeekActive: boolean;
+      attributesReturnToPause: boolean;
+    };
+    startGame(platform, game);
+    clickMetaButton(platform, game.metaLayout, 0);
+    platform.stepFrame(0);
+    platform.emitDebugInput({ type: "attributes_peek", active: true });
+    internals.startBattle();
+    expect(game.layout.attributesOpen).toBe(false);
+    expect(internals.attributesModalOpen).toBe(false);
+    expect(internals.attributesPeekActive).toBe(false);
+    expect(internals.attributesReturnToPause).toBe(false);
+
+    game.battleEngine.pause();
+    platform.stepFrame(16);
+    clickButton(platform, game.layout, 3);
+    expect(internals.attributesModalOpen).toBe(true);
+    expect(internals.attributesReturnToPause).toBe(true);
+    internals.returnToMenu();
+    expect(game.currentView).toBe("menu");
+    expect(game.layout.attributesOpen).toBe(false);
+    expect(internals.attributesModalOpen).toBe(false);
+    expect(internals.attributesPeekActive).toBe(false);
+    expect(internals.attributesReturnToPause).toBe(false);
+    game.destroy();
+  });
+
   it("uses a fresh deterministic stream after restarting without a fixed seed", () => {
     const platform = new FakePlatformAdapter(createRenderContext().context);
     const game = new GameController(platform);
@@ -190,15 +337,17 @@ describe("GameController", () => {
     game.destroy();
   });
 
-  it("persists the sound and vibration switches from the main menu", () => {
+  it("persists the sound and vibration switches from the settings page", () => {
     const platform = new FakePlatformAdapter(createRenderContext().context);
     const game = new GameController(platform);
     startGame(platform, game);
-    clickMetaButton(platform, game.metaLayout, 2);
-    clickMetaButton(platform, game.metaLayout, 3);
-    expect(game.saveData.settings).toEqual({ sfx: false, vibrate: false });
+    clickMetaAction(platform, game, "open_settings");
+    expect(game.currentView).toBe("settings");
+    clickMetaAction(platform, game, "toggle_setting", "sfx");
+    clickMetaAction(platform, game, "toggle_setting", "vibrate");
+    expect(game.saveData.settings).toMatchObject({ sfx: false, vibrate: false });
     const reopened = new GameController(platform);
-    expect(reopened.saveData.settings).toEqual({ sfx: false, vibrate: false });
+    expect(reopened.saveData.settings).toMatchObject({ sfx: false, vibrate: false });
     game.destroy();
     reopened.destroy();
   });
@@ -346,6 +495,17 @@ function clickButton(platform: FakePlatformAdapter, layout: UiLayout, index: num
   platform.emitPointer({ type: "up", pointerId: 21, x, y });
 }
 
+function clickUiRect(
+  platform: FakePlatformAdapter,
+  layout: UiLayout,
+  rect: { readonly x: number; readonly y: number; readonly width: number; readonly height: number },
+): void {
+  const x = (rect.x + rect.width / 2) * layout.scale;
+  const y = (rect.y + rect.height / 2) * layout.scale;
+  platform.emitPointer({ type: "down", pointerId: 42, x, y });
+  platform.emitPointer({ type: "up", pointerId: 42, x, y });
+}
+
 function clickMetaButton(
   platform: FakePlatformAdapter,
   layout: MetaLayout,
@@ -353,6 +513,19 @@ function clickMetaButton(
 ): void {
   const button = layout.buttons[index];
   if (!button) throw new Error(`Meta button ${index} does not exist`);
+  clickMetaButtonAt(platform, layout, button.rect);
+}
+
+function clickMetaAction(
+  platform: FakePlatformAdapter,
+  game: GameController,
+  type: string,
+  setting?: string,
+): void {
+  const layout = game.metaLayout;
+  const button = layout.buttons.find(({ action }) =>
+    action.type === type && (setting === undefined || ("setting" in action && action.setting === setting)));
+  if (!button) throw new Error(`Meta action ${type} ${setting ?? ""} does not exist`);
   clickMetaButtonAt(platform, layout, button.rect);
 }
 

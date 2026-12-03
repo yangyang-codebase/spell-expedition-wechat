@@ -117,7 +117,14 @@ describe("world renderer", () => {
 
     renderer.render(snapshot, 1 / 60);
 
-    expect(terrainGroupDraws).toBe(waves.simulation.arenaTerrainGroups.length);
+    // Terrain groups outside the camera (plus a cull margin) are skipped.
+    const visibleGroups = waves.simulation.arenaTerrainGroups.filter((group) => {
+      const size = group.kind === "ruined_wall"
+        ? waves.simulation.arenaVisuals.wallSpriteSizePx
+        : waves.simulation.arenaVisuals.deadwoodSpriteSizePx;
+      return Math.abs(group.x - 1200) <= 667 / 2 + 96 + size && Math.abs(group.y - 1200) <= 375 / 2 + 96 + size;
+    });
+    expect(terrainGroupDraws).toBe(visibleGroups.length);
     expect(terrainTileDraws).toBeGreaterThan(0);
     expect(countdownLabels).toContain("1.0");
     expect(arcCenters).toContainEqual({ x: 333.5, y: 187.5 });
@@ -550,28 +557,33 @@ function createMockContext(
   const methods = new Set([
     "arc",
     "beginPath",
+    "bezierCurveTo",
     "clearRect",
     "closePath",
     "drawImage",
+    "ellipse",
     "fill",
     "fillRect",
     "fillText",
     "lineTo",
     "moveTo",
+    "quadraticCurveTo",
     "restore",
     "rotate",
     "save",
+    "scale",
     "setLineDash",
     "setTransform",
     "stroke",
     "strokeRect",
+    "strokeText",
     "translate",
   ]);
   const target: Record<string, unknown> = {};
   const gradient = { addColorStop: () => {} };
   const context = new Proxy(target, {
     get(_target, property) {
-      if (property === "createRadialGradient") {
+      if (property === "createRadialGradient" || property === "createLinearGradient") {
         return () => gradient;
       }
       if (typeof property === "string" && methods.has(property)) {

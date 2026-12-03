@@ -19,6 +19,8 @@ const SIMULATED_MENU_WIDTH = 96;
 const SIMULATED_MENU_HEIGHT = 32;
 const SIMULATED_MENU_TOP = 12;
 const SIMULATED_MENU_RIGHT = 12;
+/** `?safe=notch` simulates an iPhone held in landscape: no top inset, side notches, home indicator. */
+const SIMULATED_NOTCH_INSETS = { left: 47, right: 47, bottom: 21 } as const;
 const FALLBACK_MOUSE_POINTER_ID = 1;
 const FALLBACK_TOUCH_POINTER_OFFSET = 2;
 
@@ -66,6 +68,8 @@ export class WebAdapter implements IPlatformAdapter {
   private readonly pressedMovementKeys = new Set<string>();
   private screenInfo!: ScreenInfo;
   private mousePointerActive = false;
+  private attributesPeekPressed = false;
+  private maxDevicePixelRatio = Number.POSITIVE_INFINITY;
 
   constructor() {
     this.canvasElement = document.createElement("canvas");
@@ -96,7 +100,7 @@ export class WebAdapter implements IPlatformAdapter {
     window.addEventListener("resize", this.updateCanvasSize);
     window.addEventListener("keydown", this.handleKeyDown);
     window.addEventListener("keyup", this.handleKeyUp);
-    window.addEventListener("blur", this.clearPressedMovementKeys);
+    window.addEventListener("blur", this.handleWindowBlur);
     document.addEventListener("visibilitychange", this.handleVisibilityChange);
   }
 
@@ -169,6 +173,31 @@ export class WebAdapter implements IPlatformAdapter {
     return window.requestAnimationFrame(callback);
   }
 
+  setMaxDevicePixelRatio(maximum: number): void {
+    if (!Number.isFinite(maximum) || maximum <= 0 || maximum === this.maxDevicePixelRatio) return;
+    this.maxDevicePixelRatio = maximum;
+    this.updateCanvasSize();
+  }
+
+  async copyText(text: string): Promise<boolean> {
+    try {
+      if (!window.navigator.clipboard?.writeText) return false;
+      await window.navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  requestTextInput(options: { readonly title: string; readonly maxLength: number }): Promise<string | null> {
+    try {
+      const value = window.prompt(options.title, "");
+      return Promise.resolve(value === null ? null : value.slice(0, options.maxLength));
+    } catch {
+      return Promise.resolve(null);
+    }
+  }
+
   cancelAnimationFrame(requestId: number): void {
     window.cancelAnimationFrame(requestId);
   }
@@ -190,17 +219,27 @@ export class WebAdapter implements IPlatformAdapter {
       this.canvasElement.height = pixelHeight;
       this.context?.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
+    const notch = this.simulatesNotch();
     this.screenInfo = {
       width,
       height,
       dpr,
-      safeAreaTop: SIMULATED_SAFE_AREA_TOP,
-      menuButtonRect: this.getSimulatedMenuButton(width),
+      safeAreaTop: notch ? 0 : SIMULATED_SAFE_AREA_TOP,
+      menuButtonRect: this.getSimulatedMenuButton(width - (notch ? SIMULATED_NOTCH_INSETS.right : 0)),
+      safeAreaInsets: notch ? SIMULATED_NOTCH_INSETS : { left: 0, right: 0, bottom: 0 },
     };
   };
 
+  private simulatesNotch(): boolean {
+    try {
+      return new URLSearchParams(window.location.search).get("safe") === "notch";
+    } catch {
+      return false;
+    }
+  }
+
   private getDpr(): number {
-    return clampDevicePixelRatio(window.devicePixelRatio);
+    return Math.min(clampDevicePixelRatio(window.devicePixelRatio), this.maxDevicePixelRatio);
   }
 
   private getSimulatedMenuButton(screenWidth: number): SafeAreaRect {
@@ -336,6 +375,16 @@ export class WebAdapter implements IPlatformAdapter {
 
   private handleKeyboardEvent(event: KeyboardEvent, isDown: boolean): void {
     const key = event.key.toLowerCase();
+    if (key === "tab") {
+      event.preventDefault();
+      if (isDown && !event.repeat && !this.attributesPeekPressed) {
+        this.attributesPeekPressed = true;
+        this.emitAttributesPeek(true);
+      } else if (!isDown) {
+        this.releaseAttributesPeek();
+      }
+      return;
+    }
     if (isMovementKey(key)) {
       event.preventDefault();
       let changed = false;
@@ -381,9 +430,28 @@ export class WebAdapter implements IPlatformAdapter {
     this.emitMovement();
   };
 
+  private readonly handleWindowBlur = (): void => {
+    this.clearPressedMovementKeys();
+    this.releaseAttributesPeek();
+  };
+
+  private releaseAttributesPeek(): void {
+    if (!this.attributesPeekPressed) return;
+    this.attributesPeekPressed = false;
+    this.emitAttributesPeek(false);
+  }
+
+  private emitAttributesPeek(active: boolean): void {
+    const input: DebugInputEvent = { type: "attributes_peek", active };
+    for (const listener of this.debugInputListeners) listener(input);
+  }
+
   private readonly handleVisibilityChange = (): void => {
     const hidden = document.hidden;
-    if (hidden) this.clearPressedMovementKeys();
+    if (hidden) {
+      this.clearPressedMovementKeys();
+      this.releaseAttributesPeek();
+    }
     const listeners = hidden ? this.hideListeners : this.showListeners;
     for (const listener of listeners) listener();
   };

@@ -3,6 +3,8 @@ export {
   pointInRect,
   pointInSkill,
   type UiAction,
+  type UiAttributesMode,
+  type UiAttributesPanelLayout,
   type UiButton,
   type UiLayout,
   type UiModalLayout,
@@ -11,5 +13,5 @@ export {
   type UiSkillButton,
   type UiViewport,
 } from "./UiLayout";
-export { UiInputController, type JoystickState, type UiPointerEvent } from "./UiInputController";
+export { UiInputController, type JoystickMode, type JoystickState, type UiPointerEvent } from "./UiInputController";
 export { UiRenderer, type UiRenderOptions } from "./UiRenderer";

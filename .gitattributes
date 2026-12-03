@@ -1,0 +1,6 @@
+# Keep source, config, and docs in LF so Windows editors do not create line-ending-only diffs.
+* text=auto eol=lf
+*.png binary
+*.zip binary
+# Windows batch files must keep CRLF line endings for cmd.exe labels.
+*.bat text eol=crlf

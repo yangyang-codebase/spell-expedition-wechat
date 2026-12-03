@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { game, skills, weapons } from "../../../src/config";
 import { UiInputController } from "../../../src/renderer/ui/UiInputController";
 import { UiRenderer } from "../../../src/renderer/ui/UiRenderer";
+import { calculatePlayerStats } from "../../../src/core/stats";
+import { RUIN, SKILL_COLORS } from "../../../src/renderer/theme";
 import { createMockContext, createResult, createSnapshot, createViewport } from "./testSupport";
 
 describe("UI renderer", () => {
@@ -39,8 +41,10 @@ describe("UI renderer", () => {
     renderer.render(createSnapshot({ elapsedSeconds: game.finalBossSpawnSec - 30 }), input);
     renderer.render(createSnapshot({ elapsedSeconds: game.finalBossSpawnSec + 1 }), input);
 
-    expect(labels).toContain("Boss 0:30 · 生存 7:00");
-    expect(labels).toContain("BOSS 战 · 生存 7:31");
+    expect(labels).toContain("Boss 0:30");
+    expect(labels).toContain("生存 7:00");
+    expect(labels).toContain("BOSS 战");
+    expect(labels).toContain("生存 7:31");
   });
 
   it("shows configured Demon lifesteal in the skill choice summary", () => {
@@ -197,4 +201,294 @@ describe("UI renderer", () => {
     expect(labels).toContain("再来一局");
     expect(labels).toContain("返回主菜单");
   });
+
+  it("renders live layered player attributes in three sections without shadow blur", () => {
+    const main = createAttributeRenderCapture();
+    const renderer = new UiRenderer(main.context, {
+      ...createViewport(),
+      width: 844,
+      height: 390,
+      safeAreaTop: 0,
+      menuButtonRect: { x: 844 - 47 - 96, y: 10, width: 87, height: 32 },
+      safeAreaInsets: { left: 47, right: 47, bottom: 21 },
+    });
+    const snapshot = createSnapshot({
+      player: {
+        ...createSnapshot().player,
+        level: 12,
+        currentHp: 123,
+        stats: calculatePlayerStats({
+          playerLevel: 12,
+          talentLevels: { t_hp: 2, t_atk: 2, t_spd: 1, t_pickup: 2, t_luck: 3 },
+          buffs: [
+            { id: "b_regen", rarity: "rare" },
+            { id: "b_atk", rarity: "epic" },
+            { id: "b_dmg", rarity: "rare" },
+            { id: "b_aspd", rarity: "legendary" },
+            { id: "b_crit", rarity: "rare" },
+            { id: "b_cdmg", rarity: "epic" },
+            { id: "b_pickup", rarity: "common" },
+            { id: "b_luck", rarity: "common" },
+            { id: "b_cdr", rarity: "rare" },
+          ],
+          activeSkillIds: ["s_demon", "s_holy"],
+        }),
+        skills: [
+          { skillId: "s_demon", phase: "active", durationRemainingSec: 5, cooldownRemainingSec: 0, reflectionLayers: 0 },
+          { skillId: "s_holy", phase: "cooldown", durationRemainingSec: 0, cooldownRemainingSec: 25, reflectionLayers: 0 },
+        ],
+      },
+      weapons: [{
+        weaponId: "w_fireball",
+        level: 2,
+        position: { x: 1200, y: 1200 },
+        sizePx: 54,
+        damageMultiplier: 2,
+      }],
+      pendingModal: { type: "pause" },
+    });
+    renderer.setAttributesOpen(true);
+
+    const layout = renderer.render(snapshot, new UiInputController());
+    const labels = main.texts.map(({ text }) => text);
+
+    expect(layout.modal).toBeUndefined();
+    expect(layout.attributesPanel).toBeDefined();
+    expect(labels).toEqual(expect.arrayContaining([
+      "角色属性", "生存", "输出", "功能", "生命", "生命回复", "伤害减免", "实时吸血",
+      "最终伤害", "攻击力加成", "全局伤害", "攻击速度", "暴击率", "暴击伤害",
+      "移动速度", "拾取范围", "幸运值", "技能极速", "当前技能冷却", "经验倍率",
+      "关闭",
+    ]));
+    expect(labels.some((label) => label.includes("HP/s"))).toBe(true);
+    expect(labels.some((label) => label.includes("魔化"))).toBe(true);
+    expect(labels.some((label) => label.includes("圣御"))).toBe(true);
+    expect(labels).toContain("武器：火球2 | 技能：魔化生效0:05·圣御0:25");
+    expect(labels.some((label) => label.includes("Buff +0%"))).toBe(false);
+    expect(labels).not.toContain("Buff+0%");
+    expect(labels.some((label) => label.includes("来源："))).toBe(false);
+    expect(labels).not.toContain("最低冷却受规则限制");
+    expect(labels).not.toContain("技能效果 1 倍");
+    const summary = main.texts.find(({ text }) => text.startsWith("武器："));
+    const close = layout.attributesPanel!.close!.rect;
+    expect(summary?.align).toBe("right");
+    expect(summary?.x).toBeLessThan(close.x);
+    expect(summary?.maxWidth).toBeLessThanOrEqual(summary!.x - (layout.attributesPanel!.rect.x + 112));
+    expect(main.shadowBlurWrites).toBe(0);
+  });
+
+  it("renders Tab peek without a dark screen veil or modal close button", () => {
+    const main = createAttributeRenderCapture();
+    const renderer = new UiRenderer(main.context, createViewport());
+    renderer.setAttributesOpen(true, "peek");
+
+    const boostedStats = calculatePlayerStats({
+      playerLevel: 8,
+      talentLevels: { t_hp: 1, t_atk: 1 },
+      buffs: [{ id: "b_dmg", rarity: "rare" }, { id: "b_regen", rarity: "common" }],
+      activeSkillIds: ["s_demon"],
+    });
+    const layout = renderer.render(createSnapshot({
+      player: {
+        ...createSnapshot().player,
+        stats: boostedStats,
+        skills: [{
+          skillId: "s_demon",
+          phase: "active",
+          durationRemainingSec: 5,
+          cooldownRemainingSec: 0,
+          reflectionLayers: 0,
+        }],
+      },
+      weapons: [{
+        weaponId: "w_missile",
+        level: 1,
+        position: { x: 1200, y: 1200 },
+        sizePx: 16,
+        damageMultiplier: 1,
+      }],
+    }), new UiInputController());
+
+    expect(layout.attributesMode).toBe("peek");
+    expect(layout.attributesPanel?.close).toBeUndefined();
+    expect(layout.modal).toBeUndefined();
+    expect(main.fullScreenFills).toEqual([]);
+    const drawnTexts = main.texts.map(({ text }) => text);
+    expect(drawnTexts).toContain("武器：飞弹1 | 技能：魔化生效0:05");
+    expect(drawnTexts.some((text) => text.startsWith("Buff +") || text.startsWith("天 +"))).toBe(false);
+    expect(main.fills).toContain("rgba(23, 18, 15, 0.88)");
+    expect(main.fills.filter((fill) => fill === "rgba(14, 11, 10, 0.97)")).toHaveLength(3);
+    const finalDamage = main.texts.find(({ text }) => text.startsWith("×") && text !== "×1");
+    expect(finalDamage?.fillStyle).toBe(SKILL_COLORS.s_demon);
+    const summary = main.texts.find(({ text }) => text.startsWith("武器："));
+    const skillsTop = Math.min(...layout.skills.map(({ center, radius }) => center.y - radius));
+    expect(skillsTop).toBeGreaterThan(summary!.y);
+    expect(summary?.maxWidth).toBeLessThanOrEqual(
+      summary!.x - (layout.attributesPanel!.rect.x + 112),
+    );
+    expect(main.shadowBlurWrites).toBe(0);
+  });
+
+  it("hides default source noise and formats zero cooldown haste without negative zero", () => {
+    const main = createAttributeRenderCapture();
+    const renderer = new UiRenderer(main.context, createViewport());
+    renderer.setAttributesOpen(true);
+
+    renderer.render(createSnapshot(), new UiInputController());
+
+    const drawnTexts = main.texts.map(({ text }) => text);
+    expect(drawnTexts).toContain("0%");
+    expect(drawnTexts).not.toContain("-0%");
+    expect(drawnTexts).not.toContain("-0% 冷却");
+    expect(drawnTexts).not.toContain("Buff +0%");
+    expect(drawnTexts).not.toContain("临时 +0");
+    expect(drawnTexts).not.toContain("最低冷却受规则限制");
+    expect(drawnTexts).not.toContain("技能效果 1 倍");
+    expect(drawnTexts).toContain("武器：未解锁 | 技能：未解锁");
+    expect(main.texts.find(({ text }) => text === "0%")?.fillStyle).toBe(RUIN.boneMuted);
+    expect(main.shadowBlurWrites).toBe(0);
+  });
+
+  it("formats luck source breakdown without a percentage suffix", () => {
+    const main = createAttributeRenderCapture();
+    const renderer = new UiRenderer(main.context, createViewport());
+    const stats = calculatePlayerStats({
+      playerLevel: 1,
+      talentLevels: { t_luck: 5 },
+    });
+    renderer.setAttributesOpen(true);
+
+    renderer.render(createSnapshot({
+      player: {
+        ...createSnapshot().player,
+        stats,
+      },
+    }), new UiInputController());
+
+    const drawnTexts = main.texts.map(({ text }) => text);
+    expect(drawnTexts).toContain("基0 天+5");
+    expect(drawnTexts).not.toContain("基0 天+5%");
+    expect(drawnTexts).not.toContain("Buff+0%");
+  });
+
+  it("rounds displayed attributes to two decimals and uses the larger panel type", () => {
+    const textAndFonts: Array<{ readonly text: string; readonly font: string; readonly y: number }> = [];
+    let activeFont = "";
+    let shadowBlurWrites = 0;
+    const gradient = { addColorStop: () => undefined };
+    const context = new Proxy({} as Record<string, unknown>, {
+      get(_target, property) {
+        if (property === "font") return activeFont;
+        if (property === "createLinearGradient" || property === "createRadialGradient") return () => gradient;
+        if (property === "fillText") {
+          return (text: unknown, _x: unknown, y: unknown) => textAndFonts.push({
+            text: String(text),
+            font: activeFont,
+            y: Number(y),
+          });
+        }
+        return () => undefined;
+      },
+      set(target, property, value) {
+        if (property === "font") activeFont = String(value);
+        if (property === "shadowBlur") shadowBlurWrites += 1;
+        target[String(property)] = value;
+        return true;
+      },
+    }) as unknown as CanvasRenderingContext2D;
+    const renderer = new UiRenderer(context, createViewport());
+    const stats = calculatePlayerStats({ playerLevel: 4, talentLevels: { t_hp: 1 } });
+    renderer.setAttributesOpen(true);
+
+    const layout = renderer.render(createSnapshot({
+      player: {
+        ...createSnapshot().player,
+        stats: {
+          ...stats,
+          finalDamageMultiplier: 1.25,
+          attackSpeedBonusPct: 0.28,
+          pickupRadiusPx: 1.005,
+          experienceGainMultiplier: 2.00,
+        },
+      },
+    }), new UiInputController());
+
+    const texts = textAndFonts.map(({ text }) => text);
+    const firstAttributeRowY = layout.attributesPanel!.rect.y + 82;
+    const experienceLabel = textAndFonts.find(({ text }) => text === "经验倍率");
+    const cardBottom = layout.attributesPanel!.rect.y + layout.attributesPanel!.rect.height - 14;
+    expect(texts).toEqual(expect.arrayContaining(["×1.25", "+0.28%", "1.01 px", "×2"]));
+    expect(textAndFonts.find(({ text }) => text === "生命")?.font).toContain("10px");
+    expect(textAndFonts.find(({ text }) => text === "×1.25")?.font).toContain("11px");
+    expect(textAndFonts.find(({ text }) => text === "生命")?.y).toBe(firstAttributeRowY + 8);
+    expect(textAndFonts.find(({ text }) => text === "×1.25")?.y).toBe(firstAttributeRowY + 8);
+    expect(textAndFonts.find(({ text }) => text.startsWith("基"))?.y).toBe(firstAttributeRowY + 20);
+    expect(experienceLabel?.y).toBeLessThan(cardBottom);
+    expect(shadowBlurWrites).toBe(0);
+  });
 });
+
+interface CapturedAttributeText {
+  readonly text: string;
+  readonly font: string;
+  readonly fillStyle: string;
+  readonly y: number;
+  readonly x: number;
+  readonly maxWidth: number;
+  readonly align: CanvasTextAlign;
+}
+
+function createAttributeRenderCapture(): {
+  readonly context: CanvasRenderingContext2D;
+  readonly texts: CapturedAttributeText[];
+  readonly fills: string[];
+  readonly fullScreenFills: unknown[][];
+  readonly shadowBlurWrites: number;
+} {
+  const texts: CapturedAttributeText[] = [];
+  const fills: string[] = [];
+  const fullScreenFills: unknown[][] = [];
+  let fillStyle = "";
+  let font = "";
+  let textAlign: CanvasTextAlign = "left";
+  const base = createMockContext((method, args) => {
+    if (method === "fill") fills.push(String(fillStyle));
+    if (method === "fillText") {
+      texts.push({
+        text: String(args[0]),
+        font,
+        fillStyle,
+        y: Number(args[2]),
+        x: Number(args[1]),
+        maxWidth: Number(args[3]),
+        align: textAlign,
+      });
+    }
+    if (method === "fillRect" && args[0] === 0 && args[1] === 0 && args[2] === 667 && args[3] === 375) {
+      fullScreenFills.push([...args]);
+    }
+  });
+  const context = new Proxy(base.context as unknown as Record<string, unknown>, {
+    get(target, property, receiver) {
+      if (property === "fillStyle") return fillStyle;
+      if (property === "font") return font;
+      if (property === "textAlign") return textAlign;
+      return Reflect.get(target, property, receiver);
+    },
+    set(target, property, value, receiver) {
+      if (property === "fillStyle") fillStyle = String(value);
+      if (property === "font") font = String(value);
+      if (property === "textAlign") textAlign = value as CanvasTextAlign;
+      return Reflect.set(target, property, value, receiver);
+    },
+  }) as unknown as CanvasRenderingContext2D;
+  return {
+    context,
+    texts,
+    fills,
+    fullScreenFills,
+    get shadowBlurWrites() {
+      return base.shadowBlurWrites;
+    },
+  };
+}

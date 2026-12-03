@@ -4,8 +4,10 @@ export type {
   DebugInputListener,
   IPlatformAdapter,
   LifecycleListener,
+  SafeAreaInsets,
   SafeAreaRect,
   ScreenInfo,
+  TextInputOptions,
   UiPointerEvent,
   UiPointerListener,
 } from "./IPlatformAdapter";
@@ -14,4 +16,11 @@ export type { AudioContextPort, SoundCue } from "./audio";
 export { PlatformSaveStorage } from "./storage";
 export { WebAdapter } from "./WebAdapter";
 export { getWeChatApi, WeChatAdapter } from "./WeChatAdapter";
-export { calculateTopBarInsets, clampDevicePixelRatio, MAX_DEVICE_PIXEL_RATIO } from "./geometry";
+export {
+  calculateTopBarInsets,
+  clampDevicePixelRatio,
+  logicalSafeAreaInsets,
+  MAX_DEVICE_PIXEL_RATIO,
+  readSafeAreaInsets,
+  ZERO_SAFE_AREA_INSETS,
+} from "./geometry";

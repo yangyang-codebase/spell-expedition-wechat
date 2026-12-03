@@ -129,12 +129,12 @@ describe("static game configuration", () => {
       spawnRiftRuneRotationRadPerSec: 1.8,
       terrain: {
         tileSizePx: 256,
-        baseColor: "#17141d",
+        baseColor: "#1E1916",
         spawnNestRadiusPx: 44,
       },
     });
     expect(config.waves.boss).toMatchObject({
-      health: 100000,
+      health: 200000,
       goldDrop: 30,
       collisionDamage: 34,
       redAreaAttack: { damage: 65 },
@@ -171,7 +171,7 @@ describe("static game configuration", () => {
         enemy.attackRangePx, enemy.radiusPx, enemy.experienceDrop].every(Number.isFinite),
     )).toBe(true);
     expect(config.waves.boss).toMatchObject({
-      health: 100000,
+      health: 200000,
       collisionDamage: 34,
       redAreaAttack: {
         damage: 65,
@@ -327,13 +327,13 @@ describe("static game configuration", () => {
       ["s_life", 20],
     ]);
     expect(config.skills.skills[0]?.effectsPerPlayerLevelPct).toEqual({
-      attackSpeed: 5,
-      damage: 5,
-      critRate: 0.5,
-      critDamage: 3.75,
-      moveSpeed: 2.5,
+      attackSpeed: 2.5,
+      damage: 2.5,
+      critRate: 0.25,
+      critDamage: 1.875,
+      moveSpeed: 1.25,
     });
-    expect(config.skills.skills[0]?.lifestealPct).toBe(3);
+    expect(config.skills.skills[0]?.lifestealPct).toBe(2);
     expect(config.skills.skills[0]?.bounds).toMatchObject({
       attackSpeedBonusCapPct: 250,
       attackSpeedOverflowDamageFormula: "1 + delta",
@@ -342,7 +342,7 @@ describe("static game configuration", () => {
     });
     expect(config.skills.skills[1]?.reflection).toMatchObject({
       layersPerWeaponHit: 1,
-      damagePctOfCurrentMaxHpPerLayer: 0.83,
+      damagePctOfCurrentMaxHpPerLayer: 0.415,
       maxLayers: 20,
       layerTriggerCooldownSec: 0.15,
       clearsOnEnd: true,
@@ -354,15 +354,15 @@ describe("static game configuration", () => {
     expect(
       config.skills.skills[1]!.reflection!.maxLayers *
         config.skills.skills[1]!.reflection!.damagePctOfCurrentMaxHpPerLayer,
-    ).toBeCloseTo(16.6);
+    ).toBeCloseTo(8.3);
     expect(config.skills.skills[1]).toMatchObject({
       durationSec: 15,
-      damageReductionPct: 15,
-      lifestealPctPerPlayerLevel: 0.56,
-      maxHpBonusPctPerPlayerLevel: 3.33,
+      damageReductionPct: 7.5,
+      lifestealPctPerPlayerLevel: 0.28,
+      maxHpBonusPctPerPlayerLevel: 1.665,
     });
     expect(config.skills.skills[2]?.carnivorousPlant).toMatchObject({
-      damagePctOfCurrentMaxHpPerPlayerLevel: 0.5,
+      damagePctOfCurrentMaxHpPerPlayerLevel: 0.25,
       lifestealPct: 33.3,
       lifestealRecipient: "player",
       lifetimeSec: 20,
@@ -382,9 +382,9 @@ describe("static game configuration", () => {
     });
     expect(config.skills.skills[2]).toMatchObject({
       durationSec: 20,
-      maxHpBonusPct: 50,
+      maxHpBonusPct: 25,
       experienceMagnetOnActivation: true,
-      experienceGainMultiplierPct: 150,
+      experienceGainMultiplierPct: 125,
     });
   });
 
@@ -394,9 +394,9 @@ describe("static game configuration", () => {
     expect(config.tasks.refreshTimesSec).toEqual([90, 180, 270, 360]);
     expect(config.tasks.spawnDistanceFromPlayerPx).toEqual({ minimum: 220, maximum: 320 });
     expect(config.tasks.tasks.map(({ id, timeoutSec }) => [id, timeoutSec])).toEqual([
-      ["t_zone", 50],
-      ["t_crystal", 40],
-      ["t_sacrifice", 45],
+      ["t_zone", 75],
+      ["t_crystal", 60],
+      ["t_sacrifice", 65],
     ]);
     expect(config.tasks.tasks[0]).toMatchObject({
       radiusPx: 90,
@@ -438,15 +438,24 @@ describe("static game configuration", () => {
     ]);
     expect(config.talents.save).toEqual({
       storageKey: "black_rogue_save_v1",
-      schemaVersion: 1,
+      schemaVersion: 2,
+      migratableSchemaVersions: [1],
       defaultValue: {
-        schemaVersion: 1,
+        schemaVersion: 2,
         gold: 0,
         talents: { t_hp: 0, t_atk: 0, t_spd: 0, t_pickup: 0, t_luck: 0 },
         bestSurvivalSec: 0,
         totalClears: 0,
-        settings: { sfx: true, vibrate: true },
+        settings: {
+          sfx: true,
+          vibrate: true,
+          quality: "high",
+          screenShake: true,
+          damageNumbers: true,
+          joystickMode: "floating",
+        },
       },
     });
+    expect(config.talents.saveCode).toEqual({ prefix: "BR2", maxLength: 512 });
   });
 });

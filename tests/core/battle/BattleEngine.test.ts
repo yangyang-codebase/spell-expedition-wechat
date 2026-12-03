@@ -25,8 +25,9 @@ describe("headless battle engine", () => {
     });
 
     const boss = engine.getSnapshot().enemies.find(({ kind }) => kind === "boss");
-    expect(boss?.maxHp).toBe(waves.boss.health);
-    expect(boss?.currentHp).toBe(waves.boss.health);
+    const arrivalHealth = waves.boss.health * (1 + waves.boss.arrivalAura.enemyHealthBonusPct / 100);
+    expect(boss?.maxHp).toBeCloseTo(arrivalHealth);
+    expect(boss?.currentHp).toBeCloseTo(arrivalHealth);
   });
 
   it("keeps configured meta talents through level and Buff stat refreshes", () => {
@@ -62,7 +63,8 @@ describe("headless battle engine", () => {
     expect(skillDraft?.type).toBe("upgrade_choice");
     chooseFirstCard(engine, skillDraft);
     expect(engine.activateSkill("s_holy")).toBe(true);
-    expect(engine.getSnapshot().player.stats.incomingDamageMultiplier).toBeCloseTo(0.85);
+    const holyReduction = 1 - skillsConfig.skills.find(({ id }) => id === "s_holy")!.damageReductionPct! / 100;
+    expect(engine.getSnapshot().player.stats.incomingDamageMultiplier).toBeCloseTo(holyReduction);
 
     engine.grantExperience(79);
     const activeBeforeChoice = engine.getSnapshot().player.skills.find(
@@ -76,7 +78,7 @@ describe("headless battle engine", () => {
     const refreshed = engine.getSnapshot();
     expect(refreshed.player.skills.find((skill) => skill.skillId === "s_holy")?.phase)
       .toBe("active");
-    expect(refreshed.player.stats.incomingDamageMultiplier).toBeCloseTo(0.85);
+    expect(refreshed.player.stats.incomingDamageMultiplier).toBeCloseTo(holyReduction);
     const holySkill = skillsConfig.skills.find(({ id }) => id === "s_holy")!;
     expect(refreshed.player.stats.layers.skills.maxHpBonusPct).toBeCloseTo(
       holySkill.maxHpBonusPctPerPlayerLevel! * refreshed.player.level,
@@ -267,10 +269,11 @@ describe("headless battle engine", () => {
     internals.rebuildSpatialGrid();
     internals.updateSelfDestructs();
     const selfDestruct = waves.simulation.selfDestruct;
-    expect(internals.playerStats.currentHp).toBeCloseTo(playerHp - internals.playerStats.maxHp *
-      selfDestruct.playerMinTrueDamagePctOfMaxHp / 100);
-    expect(internals.playerStats.maxHp * selfDestruct.playerMaxHpDamagePct / 100 * damageMultiplier)
-      .toBeLessThan(internals.playerStats.maxHp * selfDestruct.playerMinTrueDamagePctOfMaxHp / 100);
+    // Holy reduction applies first; the true-damage floor only matters when it would push damage below 22%.
+    const mitigated = internals.playerStats.maxHp * selfDestruct.playerMaxHpDamagePct / 100 * damageMultiplier;
+    const floor = internals.playerStats.maxHp * selfDestruct.playerMinTrueDamagePctOfMaxHp / 100;
+    expect(damageMultiplier).toBeLessThan(1);
+    expect(internals.playerStats.currentHp).toBeCloseTo(playerHp - Math.max(mitigated, floor));
     expect(beforeExplosionStalker.health).toBeLessThan(stalkerHp);
     expect(chainedBomber.health).toBeLessThan(chainedBomberHealth);
     expect(internals.activeEnemies).toContain(chainedBomber);
@@ -279,10 +282,39 @@ describe("headless battle engine", () => {
     const expectedGrowth = Math.min(healthGrowth.maximumMultiplier,
       1 + healthGrowth.linearPerMinute * elapsedMinutes +
         healthGrowth.quadraticPerMinuteSquared * elapsedMinutes * elapsedMinutes);
+    const bossDamageTaken = 1 - (waves.boss.arrivalAura.enemyDamageReductionPct + waves.boss.damageReductionPct) / 100;
     expect(boss.health).toBeCloseTo(bossHp - waves.simulation.selfDestruct.enemyBaseDamage *
-      expectedGrowth * waves.simulation.selfDestruct.bossDamagePct / 100);
+      expectedGrowth * waves.simulation.selfDestruct.bossDamagePct / 100 * bossDamageTaken);
     expect(internals.activeEnemies).not.toContain(bomber);
     expect(internals.activeDamageTexts.some(({ source }) => source === "self_destruct")).toBe(true);
+  });
+
+  it("applies the self-destruct true-damage floor when reduction would push damage below it", () => {
+    const engine = new BattleEngine({ seed: 20261131 });
+    const internals = engine as unknown as {
+      playerX: number; playerY: number;
+      readonly playerStats: { readonly currentHp: number; readonly maxHp: number; readonly stats: object };
+      readonly activeEnemies: { typeId: string; selfDestructAt: number | undefined }[];
+      elapsedSeconds: number;
+      spawnEnemyFromType(id: string, position: { x: number; y: number }): void;
+      rebuildSpatialGrid(): void; updateSelfDestructs(): void;
+    };
+    const original = internals.playerStats.stats;
+    Object.defineProperty(internals.playerStats, "stats", {
+      get: () => ({ ...original, incomingDamageMultiplier: 0.5 }),
+    });
+    const playerHp = internals.playerStats.currentHp;
+    internals.spawnEnemyFromType("bomber", { x: internals.playerX + 40, y: internals.playerY });
+    internals.rebuildSpatialGrid();
+    internals.updateSelfDestructs();
+    internals.elapsedSeconds = waves.simulation.selfDestruct.fuseSeconds;
+    internals.rebuildSpatialGrid();
+    internals.updateSelfDestructs();
+    const floor = internals.playerStats.maxHp * waves.simulation.selfDestruct.playerMinTrueDamagePctOfMaxHp / 100;
+    expect(waves.simulation.selfDestruct.playerMaxHpDamagePct * 0.5).toBeLessThan(
+      waves.simulation.selfDestruct.playerMinTrueDamagePctOfMaxHp,
+    );
+    expect(internals.playerStats.currentHp).toBeCloseTo(playerHp - floor);
   });
 
   it("uses the configured regular self-destruct damage when it exceeds its true-damage floor", () => {
@@ -770,10 +802,11 @@ describe("headless battle engine", () => {
     internals.spawnBoss({ x: internals.playerX + waves.simulation.bossEngagementDistancePx, y: internals.playerY });
     internals.elapsedSeconds += waves.simulation.stepSeconds;
     const boss = internals.activeEnemies.find(({ kind }) => kind === "boss")!;
-    expect(boss.health).toBe(waves.boss.health);
+    expect(boss.health).toBeCloseTo(waves.boss.health * (1 + waves.boss.arrivalAura.enemyHealthBonusPct / 100));
     internals.applyDamageToEnemy(
       boss,
-      waves.boss.health,
+      // Large enough to cover the arrival-aura and Boss damage reduction.
+      boss.health * 10,
       "weapon",
       false,
       weaponsConfig.initialWeaponId,
@@ -889,9 +922,10 @@ describe("headless battle engine", () => {
     );
     expect(distance).toBeLessThanOrEqual(320);
 
-    simulateWhileWandering(engine, 50.9, true);
+    const zoneTimeout = tasksConfig.tasks.find(({ id }) => id === "t_zone")!.timeoutSec;
+    simulateWhileWandering(engine, zoneTimeout + 0.9, true);
     expect(engine.getTaskStatistics().timedOutTaskIds).toEqual(["t_zone"]);
-    simulateWhileWandering(engine, 39.1, true);
+    simulateWhileWandering(engine, 90 - zoneTimeout - 0.9, true);
     const snapshot = engine.getSnapshot();
     expect(snapshot.task?.id).toBe("t_crystal");
     expect(snapshot.task?.targetId).toBeDefined();
@@ -903,130 +937,7 @@ describe("headless battle engine", () => {
     expect(sacrificeTask?.round).toBe(3);
     expect(sacrificeTask?.requiredKills).toBe(30);
 
-    expect(snapshot.elapsedSeconds).toBeGreaterThanOrEqual(140);
-  });
-
-  it("runs 100 deterministic full-run simulations for each skill loadout", { timeout: 900_000 }, () => {
-    const combinations = [
-      ["s_demon", "s_life"],
-      ["s_holy", "s_life"],
-      ["s_demon", "s_holy"],
-    ] as const;
-    const summaries = combinations.map((skillLoadout, combinationIndex) => {
-      let exampleVictorySeed: number | undefined;
-      const simulations = Array.from({ length: 100 }, (_, simulationIndex) => {
-        const seed = 20261125 + combinationIndex * 1000 + simulationIndex;
-        const engine = new BattleEngine({
-          seed,
-          autoPlay: true,
-          skillLoadout,
-        });
-        engine.simulateFor(game.automatedRunSafetyLimitSec);
-        if (engine.result?.outcome === "victory") exampleVictorySeed ??= seed;
-        return {
-          result: engine.result,
-          elapsedSeconds: engine.getSnapshot().elapsedSeconds,
-          metaGoldEarned: (engine as unknown as { metaGoldEarned: number }).metaGoldEarned,
-          peakVisibleEntityCount: (engine as unknown as {
-            peakVisibleEntityCount: number;
-          }).peakVisibleEntityCount,
-        };
-      });
-      const results = simulations.flatMap(({ result }) => result ? [result] : []);
-      const cleared = results.filter((result) => result.outcome === "victory");
-      const levels = cleared.map((result) => result.finalLevel);
-      const completedTasks = results.flatMap((result) => result.completedTaskIds);
-      const timedOutTasks = results.flatMap((result) => result.timedOutTaskIds);
-      const bossTimes = cleared.flatMap((result) =>
-        result.bossKillSeconds === undefined ? [] : [result.bossKillSeconds],
-      );
-      return {
-        skillLoadout,
-        runs: simulations.length,
-        unfinishedCount: simulations.length - results.length,
-        clearRatePct: cleared.length / simulations.length * 100,
-        defeatCount: results.filter((result) => result.outcome === "defeat").length,
-        victoryCount: cleared.length,
-        exampleVictorySeed,
-        averageLevel: levels.length > 0 ? mean(levels) : null,
-        minimumLevel: levels.length > 0 ? Math.min(...levels) : null,
-        maximumLevel: levels.length > 0 ? Math.max(...levels) : null,
-        averageSurvivalSeconds: mean(simulations.map(({ result, elapsedSeconds }) =>
-          result?.survivalSeconds ?? elapsedSeconds,
-        )),
-        averageMetaGoldEarned: mean(simulations.map(({ result, metaGoldEarned }) =>
-          result?.metaGoldEarned ?? metaGoldEarned,
-        )),
-        averageFinalLevel: mean(results.map((result) => result.finalLevel)),
-        averageKillCount: mean(results.map((result) => result.killCount)),
-        averageSelfDestructDamageTaken: mean(results.map((result) => result.damageTakenBySource.self_destruct)),
-        averageCollisionDamageTaken: mean(results.map((result) => result.damageTakenBySource.collision)),
-        averageBossKillSeconds: bossTimes.length > 0 ? mean(bossTimes) : null,
-        peakVisibleEntities: Math.max(...simulations.map(({ peakVisibleEntityCount }) =>
-          peakVisibleEntityCount,
-        )),
-        bossRedAreaAttackCount: results.reduce((sum, result) => sum + result.bossRedAreaAttackCount, 0),
-        bossRedAreaHitCount: results.reduce((sum, result) => sum + result.bossRedAreaHitCount, 0),
-        bossRedAreaMitigatedHitCount: results.reduce(
-          (sum, result) => sum + result.bossRedAreaMitigatedHitCount,
-          0,
-        ),
-        taskCompletions: Object.fromEntries(
-          ["t_zone", "t_crystal", "t_sacrifice"].map((taskId) => [
-            taskId,
-            completedTasks.filter((completedId) => completedId === taskId).length,
-          ]),
-        ),
-        timedOutTaskCount: timedOutTasks.length,
-        nonFiniteResults: results.filter((result) =>
-          ![result.finalLevel, result.survivalSeconds, result.metaGoldEarned].every(Number.isFinite),
-        ).length,
-      };
-    });
-
-    console.warn("EP09 100-run calibration", JSON.stringify(summaries));
-    expect(summaries.every((summary) => summary.runs === 100)).toBe(true);
-    expect(summaries.every((summary) =>
-      summary.defeatCount + summary.victoryCount + summary.unfinishedCount === 100,
-    )).toBe(true);
-    expect(summaries.every((summary) =>
-      summary.averageBossKillSeconds === null || summary.averageBossKillSeconds > 0,
-    )).toBe(true);
-    expect(summaries.every((summary) => summary.nonFiniteResults === 0)).toBe(true);
-    const maximumVisibleEntities =
-      waves.simulation.maxAliveEnemies +
-      waves.simulation.poolCapacity.attacks +
-      waves.simulation.poolCapacity.plants +
-      waves.simulation.maxActiveExperienceOrbs +
-      waves.simulation.maxActiveDamageTexts;
-    expect(summaries.every((summary) =>
-      summary.peakVisibleEntities <= maximumVisibleEntities,
-    )).toBe(true);
-    expect(summaries.every((summary) => summary.clearRatePct >= 0 && summary.clearRatePct <= 100)).toBe(true);
-    expect(summaries.every((summary) => summary.bossRedAreaAttackCount > 0)).toBe(true);
-    expect(summaries.every((summary) =>
-      summary.bossRedAreaMitigatedHitCount >= 0 &&
-      summary.bossRedAreaMitigatedHitCount <= summary.bossRedAreaHitCount,
-    )).toBe(true);
-    expect(summaries[0]?.bossRedAreaMitigatedHitCount).toBe(0);
-    const taskCompletions = summaries.reduce(
-      (sum, summary) => {
-        for (const taskId of ["t_zone", "t_crystal", "t_sacrifice"] as const) {
-          sum[taskId] += summary.taskCompletions[taskId];
-        }
-        return sum;
-      },
-      { t_zone: 0, t_crystal: 0, t_sacrifice: 0 },
-    );
-    expect(Object.values(taskCompletions).every((count) => count > 0)).toBe(true);
-    expect(summaries.every((summary) => summary.averageLevel === null ||
-      Number.isFinite(summary.averageLevel) && summary.minimumLevel !== null &&
-      summary.maximumLevel !== null && summary.minimumLevel >= 0 &&
-      summary.maximumLevel >= summary.minimumLevel,
-    )).toBe(true);
-    expect(summaries.every((summary) => summary.averageBossKillSeconds === null ||
-      Number.isFinite(summary.averageBossKillSeconds) && summary.averageBossKillSeconds >= 0,
-    )).toBe(true);
+    expect(snapshot.elapsedSeconds).toBeGreaterThanOrEqual(90 + zoneTimeout);
   });
 });
 
@@ -1070,10 +981,4 @@ function expectTaskAvoidsPillars(engine: BattleEngine): void {
     );
     expect(distance).toBeGreaterThanOrEqual(task!.radiusPx + obstacle.radiusPx);
   }
-}
-
-function mean(values: readonly number[]): number {
-  return values.length === 0
-    ? Number.NaN
-    : values.reduce((sum, value) => sum + value, 0) / values.length;
 }

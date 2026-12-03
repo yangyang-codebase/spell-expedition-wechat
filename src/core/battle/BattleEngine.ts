@@ -18,6 +18,7 @@ import {
 import type { Vector2, WeaponCast } from "../weapons/WeaponCombatSystem";
 import type {
   BattleAttackSnapshot,
+  BattleBossStateSnapshot,
   BattleDamageTextSource,
   BattleDamageSource,
   BattleDamageTextSnapshot,
@@ -31,7 +32,9 @@ import type {
   BattlePlantSnapshot,
   BattleSpawnPointSnapshot,
   BattleResult,
+  BattleNumericGuardMode,
   BattleSnapshot,
+  BattleSnapshotOptions,
   BattleTaskStatistics,
   BattleTaskSnapshot,
 } from "./BattleTypes";
@@ -66,6 +69,24 @@ interface EnemyEntity {
   bossSpawnTime: number;
   canSelfDestruct: boolean;
   selfDestructAt: number | undefined;
+  prevX: number;
+  prevY: number;
+  interpStep: number;
+  /** 0 for non-Boss enemies. */
+  bossPhase: 0 | 1 | 2;
+  phaseTransitionRemaining: number;
+  barrageCooldown: number;
+  barrageVolley: number;
+  chargeState: "idle" | "windup" | "dashing";
+  chargeCooldown: number;
+  chargeWindupRemaining: number;
+  chargeFromX: number;
+  chargeFromY: number;
+  chargeToX: number;
+  chargeToY: number;
+  chargeHitApplied: boolean;
+  /** Multiplier on damage this enemy receives; below 1 after the Boss arrival aura (V1.1). */
+  incomingDamageMultiplier: number;
 }
 
 interface AttackEntity {
@@ -91,6 +112,10 @@ interface AttackEntity {
   attackKind: WeaponAttackKind | undefined;
   critical: boolean;
   projectileRadius: number;
+  prevX: number;
+  prevY: number;
+  interpStep: number;
+  enemyAttackKind: "projectile" | "boss_barrage";
 }
 
 interface PlantEntity {
@@ -168,6 +193,20 @@ type ModalRequest =
     };
 
 const PERCENT_DENOMINATOR = 100;
+const BOSS_IDLE_STATE = Object.freeze({
+  bossPhase: 0 as const,
+  phaseTransitionRemaining: 0,
+  barrageCooldown: 0,
+  barrageVolley: 0,
+  chargeState: "idle" as const,
+  chargeCooldown: 0,
+  chargeWindupRemaining: 0,
+  chargeFromX: 0,
+  chargeFromY: 0,
+  chargeToX: 0,
+  chargeToY: 0,
+  chargeHitApplied: false,
+});
 
 export class BattleEngine {
   private readonly rng: SeededRng;
@@ -209,6 +248,8 @@ export class BattleEngine {
     projectile: 0,
     boss_red_area: 0,
     self_destruct: 0,
+    boss_barrage: 0,
+    boss_charge: 0,
   };
   private readonly arenaBounds: ArenaBounds = {
     left: 0,
@@ -232,6 +273,8 @@ export class BattleEngine {
   private nextEnemySpawnAt = 0;
   private nextTaskIndex = 0;
   private nextEliteSpawnAt = 0;
+  private nextBossWaveAt = Number.POSITIVE_INFINITY;
+  private nextBossEliteAt = Number.POSITIVE_INFINITY;
   private wavePhaseId = "";
   private viewportWidth: number = waves.simulation.viewportWidthPx;
   private viewportHeight: number = waves.simulation.viewportHeightPx;
@@ -250,15 +293,28 @@ export class BattleEngine {
   private bossRedAreaHitCount = 0;
   private bossRedAreaMitigatedHitCount = 0;
   private bossKillSeconds: number | undefined;
+  private bossPhaseReached = 0;
+  private bossAuraActive = false;
   private outcome: BattleOutcome = "running";
   private resultValue: BattleResult | undefined;
   private activeTask: ActiveTask | undefined;
   private activeModal: BattleModal | undefined;
   private pausedModal: BattleModal | undefined;
   private activeModalRequest: ModalRequest | undefined;
+  private stepIndex = 0;
+  private prevPlayerX = this.playerX;
+  private prevPlayerY = this.playerY;
+  private lastFinitePlayerX = this.playerX;
+  private lastFinitePlayerY = this.playerY;
+  private lastFinitePlayerHp = 0;
+  private numericFaultCountValue = 0;
+  private readonly numericGuard: BattleNumericGuardMode;
+  private readonly onNumericFault: ((description: string) => void) | undefined;
 
   constructor(options: BattleEngineOptions) {
     this.rng = new SeededRng(options.seed);
+    this.numericGuard = options.numericGuard ?? "throw";
+    this.onNumericFault = options.onNumericFault;
     this.autoPlay = options.autoPlay ?? false;
     this.autoMovement = options.autoMovement ?? this.autoPlay;
     this.skillLoadout = options.skillLoadout ?? ["s_demon", "s_life"];
@@ -286,9 +342,20 @@ export class BattleEngine {
     this.damageTextPool = new ObjectPool(createDamageText, {
       initialCapacity: waves.simulation.poolCapacity.damageTexts,
     });
+    this.lastFinitePlayerHp = this.playerStats.currentHp;
     if (this.playerStats.currentHp === 0) {
       this.finish("defeat");
     }
+  }
+
+  /** Number of non-finite states repaired in `numericGuard: "report"` mode. */
+  get numericFaultCount(): number {
+    return this.numericFaultCountValue;
+  }
+
+  /** Fraction of the next fixed step already accumulated; used for render interpolation. */
+  get interpolationAlpha(): number {
+    return clamp(this.clock.interpolationAlpha, 0, 1);
   }
 
   setViewportHeight(logicalHeight: number): void {
@@ -533,10 +600,18 @@ export class BattleEngine {
     this.showNextModal();
   }
 
-  getSnapshot(): BattleSnapshot {
+  getSnapshot(options: BattleSnapshotOptions = {}): BattleSnapshot {
     const phase = this.getCurrentPhase();
+    const alpha = options.interpolate && this.stepIndex > 0 ? this.interpolationAlpha : 1;
+    const step = this.stepIndex;
+    const lerpX = (entity: { x: number; prevX: number; interpStep: number }): number =>
+      alpha >= 1 || entity.interpStep !== step ? entity.x : entity.prevX + (entity.x - entity.prevX) * alpha;
+    const lerpY = (entity: { y: number; prevY: number; interpStep: number }): number =>
+      alpha >= 1 || entity.interpStep !== step ? entity.y : entity.prevY + (entity.y - entity.prevY) * alpha;
+    const playerPositionX = alpha >= 1 ? this.playerX : this.prevPlayerX + (this.playerX - this.prevPlayerX) * alpha;
+    const playerPositionY = alpha >= 1 ? this.playerY : this.prevPlayerY + (this.playerY - this.prevPlayerY) * alpha;
     const player = Object.freeze({
-      position: Object.freeze({ x: this.playerX, y: this.playerY }),
+      position: Object.freeze({ x: playerPositionX, y: playerPositionY }),
       heading: Object.freeze({ x: this.headingX, y: this.headingY }),
       currentHp: this.playerStats.currentHp,
       maxHp: this.playerStats.maxHp,
@@ -566,12 +641,16 @@ export class BattleEngine {
         id: enemy.id,
         kind: enemy.kind,
         typeId: enemy.typeId,
-        position: Object.freeze({ x: enemy.x, y: enemy.y }),
+        position: Object.freeze({ x: lerpX(enemy), y: lerpY(enemy) }),
         radiusPx: enemy.radius,
         currentHp: enemy.health,
         maxHp: enemy.maxHealth,
         healthMultiplier: enemy.healthMultiplier,
+        ...(enemy.incomingDamageMultiplier < 1
+          ? { damageReductionPct: Math.round((1 - enemy.incomingDamageMultiplier) * PERCENT_DENOMINATOR) }
+          : {}),
         ...(warning ? { bossWarning: warning } : {}),
+        ...(enemy.bossPhase === 0 ? {} : { boss: this.snapshotBossState(enemy) }),
         ...(enemy.selfDestructAt === undefined ? {} : {
           selfDestruct: Object.freeze({
             state: "primed" as const,
@@ -604,7 +683,7 @@ export class BattleEngine {
       Object.freeze({
         id: attack.id,
         kind: attack.kind,
-        position: Object.freeze({ x: attack.x, y: attack.y }),
+        position: Object.freeze({ x: lerpX(attack), y: lerpY(attack) }),
         origin: Object.freeze({ x: attack.originX, y: attack.originY }),
         targetPosition: Object.freeze({ x: attack.targetX, y: attack.targetY }),
         targetId: attack.targetId,
@@ -617,6 +696,9 @@ export class BattleEngine {
         lifetimeSeconds: attack.duration,
         ...(attack.weaponId ? { weaponId: attack.weaponId } : {}),
         ...(attack.attackKind ? { attackKind: attack.attackKind } : {}),
+        ...(attack.kind === "enemy_projectile" && attack.enemyAttackKind === "boss_barrage"
+          ? { enemyAttackKind: "boss_barrage" as const }
+          : {}),
       }),
     ));
     const orbVisual = waves.simulation.experienceOrbMerge;
@@ -689,10 +771,48 @@ export class BattleEngine {
     });
   }
 
+  private snapshotBossState(boss: EnemyEntity): BattleBossStateSnapshot {
+    const config = waves.boss.phaseTwo;
+    const phase = boss.bossPhase === 2 ? 2 : 1;
+    const charge = boss.chargeState === "idle"
+      ? undefined
+      : Object.freeze({
+          state: boss.chargeState,
+          from: Object.freeze({ x: boss.chargeFromX, y: boss.chargeFromY }),
+          to: Object.freeze({ x: boss.chargeToX, y: boss.chargeToY }),
+          secondsRemaining: boss.chargeWindupRemaining,
+          windupSeconds: config.charge.windupSec,
+          widthPx: boss.radius * 2,
+        });
+    return Object.freeze({
+      phase,
+      transitionSecondsRemaining: boss.phaseTransitionRemaining,
+      transitionDurationSeconds: config.transitionSec,
+      ...(charge ? { charge } : {}),
+    });
+  }
+
   private step(deltaSeconds: number): void {
     if (this.outcome !== "running") {
       return;
     }
+    if (this.numericGuard === "throw") {
+      this.runStep(deltaSeconds);
+      return;
+    }
+    try {
+      this.runStep(deltaSeconds);
+    } catch (error) {
+      // Released builds must keep running: repair corrupted entities and resume on the next step.
+      this.numericFaultCountValue += 1;
+      this.repairNumericState();
+      this.rebuildSpatialGrid();
+      this.onNumericFault?.(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  private runStep(deltaSeconds: number): void {
+    this.capturePreviousPositions();
     this.elapsedSeconds = this.clock.elapsedSeconds;
     this.playerContactInvulnerabilityRemaining = Math.max(
       0,
@@ -727,6 +847,23 @@ export class BattleEngine {
     }
   }
 
+  private capturePreviousPositions(): void {
+    this.stepIndex += 1;
+    const step = this.stepIndex;
+    this.prevPlayerX = this.playerX;
+    this.prevPlayerY = this.playerY;
+    for (const enemy of this.activeEnemies) {
+      enemy.prevX = enemy.x;
+      enemy.prevY = enemy.y;
+      enemy.interpStep = step;
+    }
+    for (const attack of this.activeAttacks) {
+      attack.prevX = attack.x;
+      attack.prevY = attack.y;
+      attack.interpStep = step;
+    }
+  }
+
   private getCurrentPhase() {
     return waves.phases.find(
       (phase) => this.elapsedSeconds >= phase.startSec &&
@@ -743,7 +880,14 @@ export class BattleEngine {
       this.nextEnemySpawnAt = phase.startSec;
       this.nextEliteSpawnAt = phase.eliteFirstSpawnSec ??
         phase.startSec + (phase.eliteSpawnIntervalSec ?? Number.POSITIVE_INFINITY);
+      this.nextBossWaveAt = phase.bossWaves
+        ? phase.startSec + phase.bossWaves.firstDelaySec
+        : Number.POSITIVE_INFINITY;
+      this.nextBossEliteAt = phase.bossWaves
+        ? phase.startSec + phase.bossWaves.eliteFirstDelaySec
+        : Number.POSITIVE_INFINITY;
     }
+    if (phase.bossWaves) this.spawnBossFightWaves(phase.bossWaves);
     if (phase.enemySpawnIntervalSec && phase.enemyTypeIds?.length &&
       this.elapsedSeconds >= this.nextEnemySpawnAt) {
       const density = phase.enemyDensityMultiplier ?? 1;
@@ -779,6 +923,27 @@ export class BattleEngine {
       !this.activeEnemies.some((enemy) => enemy.kind === "boss") &&
       !this.activeSpawnRifts.some((rift) => rift.type === "boss")) {
       this.createSpawnRift("boss", 1, [waves.boss.id]);
+    }
+  }
+
+  /** Reinforcement waves during the final Boss fight: several nests open at once on a timer. */
+  private spawnBossFightWaves(config: NonNullable<(typeof waves.phases)[number]["bossWaves"]>): void {
+    if (this.elapsedSeconds >= this.nextBossWaveAt) {
+      const bossInPhaseTwo = this.activeEnemies.some((enemy) => enemy.bossPhase === 2);
+      this.nextBossWaveAt += bossInPhaseTwo ? config.phaseTwoIntervalSec : config.intervalSec;
+      for (let rift = 0; rift < config.riftCount; rift += 1) {
+        const pendingCount = this.activeSpawnRifts
+          .filter((candidate) => candidate.type !== "boss")
+          .reduce((sum, candidate) => sum + candidate.spawnCount, 0);
+        const available = waves.simulation.maxAliveEnemies - this.activeEnemies.length - pendingCount;
+        if (available <= 0) break;
+        const count = Math.min(available, this.rng.nextInt(config.packSize.minimum, config.packSize.maximum + 1));
+        this.createSpawnRift("normal", count, config.enemyTypeIds, config.enemySpawnWeights);
+      }
+    }
+    if (this.elapsedSeconds >= this.nextBossEliteAt) {
+      this.nextBossEliteAt += config.eliteIntervalSec;
+      this.createSpawnRift("elite", config.eliteSpawnCount, ["elite"]);
     }
   }
 
@@ -870,7 +1035,9 @@ export class BattleEngine {
     const healthMultiplier = this.getMonsterHealthMultiplier();
     const damageMultiplier = this.getMonsterDamageMultiplier();
     const moveSpeedMultiplier = this.getMonsterMoveSpeedMultiplier();
-    const scaledHealth = definition.health * healthMultiplier;
+    const aura = waves.boss.arrivalAura;
+    const scaledHealth = definition.health * healthMultiplier *
+      (this.bossAuraActive ? 1 + aura.enemyHealthBonusPct / PERCENT_DENOMINATOR : 1);
     const enemy = this.enemyPool.acquire();
     Object.assign(enemy, {
       id: this.createId("enemy"),
@@ -902,6 +1069,10 @@ export class BattleEngine {
       bossSpawnTime: 0,
       canSelfDestruct: definition.selfDestruct ?? false,
       selfDestructAt: undefined,
+      ...BOSS_IDLE_STATE,
+      incomingDamageMultiplier: this.bossAuraActive
+        ? 1 - aura.enemyDamageReductionPct / PERCENT_DENOMINATOR
+        : 1,
     });
     this.activeEnemies.push(enemy);
   }
@@ -928,6 +1099,9 @@ export class BattleEngine {
     }
     if (this.activeEnemies.length >= waves.simulation.maxAliveEnemies) return;
     const definition = waves.boss;
+    this.activateBossArrivalAura();
+    const aura = definition.arrivalAura;
+    const bossHealth = definition.health * (1 + aura.enemyHealthBonusPct / PERCENT_DENOMINATOR);
     const boss = this.enemyPool.acquire();
     Object.assign(boss, {
       id: this.createId("boss"),
@@ -936,8 +1110,8 @@ export class BattleEngine {
       x: position.x,
       y: position.y,
       radius: definition.radiusPx,
-      health: definition.health,
-      maxHealth: definition.health,
+      health: bossHealth,
+      maxHealth: bossHealth,
       healthMultiplier: 1,
       moveSpeed: definition.moveSpeedPxPerSec,
       collisionDamage: definition.collisionDamage,
@@ -959,8 +1133,31 @@ export class BattleEngine {
       bossSpawnTime: this.elapsedSeconds,
       canSelfDestruct: false,
       selfDestructAt: undefined,
+      ...BOSS_IDLE_STATE,
+      bossPhase: 1,
+      // Aura and the Boss's own reduction add up (15% + 15% = 30% by default).
+      incomingDamageMultiplier: Math.max(0, 1 -
+        (aura.enemyDamageReductionPct + definition.damageReductionPct) / PERCENT_DENOMINATOR),
     });
     this.activeEnemies.push(boss);
+    this.bossPhaseReached = Math.max(this.bossPhaseReached, 1);
+  }
+
+  /**
+   * When the final Boss appears every enemy already on the field gains the arrival aura once;
+   * enemies spawned afterwards receive it at spawn time.
+   */
+  private activateBossArrivalAura(): void {
+    if (this.bossAuraActive) return;
+    this.bossAuraActive = true;
+    const aura = waves.boss.arrivalAura;
+    const healthScale = 1 + aura.enemyHealthBonusPct / PERCENT_DENOMINATOR;
+    const damageScale = 1 - aura.enemyDamageReductionPct / PERCENT_DENOMINATOR;
+    for (const enemy of this.activeEnemies) {
+      enemy.maxHealth *= healthScale;
+      enemy.health *= healthScale;
+      enemy.incomingDamageMultiplier *= damageScale;
+    }
   }
 
   private getMonsterHealthMultiplier(): number {
@@ -1409,6 +1606,7 @@ export class BattleEngine {
   private updateEnemies(deltaSeconds: number): void {
     for (let index = this.activeEnemies.length - 1; index >= 0; index -= 1) {
       const enemy = this.activeEnemies[index]!;
+      if (enemy.bossPhase === 2 && this.updateBossPhaseTwo(enemy, deltaSeconds)) continue;
       if (enemy.selfDestructAt !== undefined) {
         const primedSpeed = enemy.moveSpeed *
           waves.simulation.selfDestruct.primedMoveSpeedMultiplier;
@@ -1532,9 +1730,134 @@ export class BattleEngine {
       weaponId: undefined,
       attackKind: undefined,
       critical: false,
+      enemyAttackKind: "projectile",
     });
     this.activeAttacks.push(attack);
     this.attackGrid.insert(attack);
+  }
+
+  private enterBossPhaseTwo(boss: EnemyEntity): void {
+    const config = waves.boss.phaseTwo;
+    boss.bossPhase = 2;
+    boss.phaseTransitionRemaining = config.transitionSec;
+    boss.warningRemaining = 0;
+    boss.moveSpeed *= config.moveSpeedMultiplier;
+    boss.redAreaInterval *= config.redAreaIntervalMultiplier;
+    boss.redAreaCooldown = boss.redAreaInterval;
+    boss.barrageCooldown = config.ringBarrage.firstDelaySec;
+    boss.barrageVolley = 0;
+    boss.chargeState = "idle";
+    boss.chargeCooldown = config.charge.firstDelaySec;
+    boss.chargeHitApplied = false;
+    this.bossPhaseReached = 2;
+  }
+
+  /**
+   * Runs the phase-two transition, ring barrage, and charge. Returns true when the Boss is busy
+   * (transitioning, winding up, or dashing) and the regular chase/contact/red-area logic must skip it.
+   */
+  private updateBossPhaseTwo(boss: EnemyEntity, deltaSeconds: number): boolean {
+    const config = waves.boss.phaseTwo;
+    if (boss.phaseTransitionRemaining > 0) {
+      boss.phaseTransitionRemaining = Math.max(0, boss.phaseTransitionRemaining - deltaSeconds);
+      return true;
+    }
+
+    boss.barrageCooldown -= deltaSeconds;
+    if (boss.barrageCooldown <= 0) {
+      this.fireBossBarrage(boss);
+      boss.barrageCooldown += config.ringBarrage.intervalSec;
+    }
+
+    if (boss.chargeState === "idle") {
+      boss.chargeCooldown -= deltaSeconds;
+      if (boss.chargeCooldown > 0 || boss.warningRemaining > 0) return false;
+      const dx = this.playerX - boss.x;
+      const dy = this.playerY - boss.y;
+      const length = Math.hypot(dx, dy) || 1;
+      const end = this.clampToArena({
+        x: boss.x + dx / length * config.charge.distancePx,
+        y: boss.y + dy / length * config.charge.distancePx,
+      }, boss.radius);
+      boss.chargeState = "windup";
+      boss.chargeWindupRemaining = config.charge.windupSec;
+      boss.chargeFromX = boss.x;
+      boss.chargeFromY = boss.y;
+      boss.chargeToX = end.x;
+      boss.chargeToY = end.y;
+      boss.chargeHitApplied = false;
+      return true;
+    }
+
+    if (boss.chargeState === "windup") {
+      boss.chargeWindupRemaining = Math.max(0, boss.chargeWindupRemaining - deltaSeconds);
+      if (boss.chargeWindupRemaining === 0) boss.chargeState = "dashing";
+      return true;
+    }
+
+    const remainingX = boss.chargeToX - boss.x;
+    const remainingY = boss.chargeToY - boss.y;
+    const remaining = Math.hypot(remainingX, remainingY);
+    const stepDistance = config.charge.speedPxPerSec * deltaSeconds;
+    if (remaining <= stepDistance || remaining === 0) {
+      boss.x = boss.chargeToX;
+      boss.y = boss.chargeToY;
+    } else {
+      boss.x += remainingX / remaining * stepDistance;
+      boss.y += remainingY / remaining * stepDistance;
+    }
+    if (!boss.chargeHitApplied &&
+      Math.hypot(this.playerX - boss.x, this.playerY - boss.y) <=
+        boss.radius + waves.simulation.playerRadiusPx) {
+      boss.chargeHitApplied = true;
+      this.damagePlayer(config.charge.damage, boss, "boss_charge");
+    }
+    if (boss.x === boss.chargeToX && boss.y === boss.chargeToY) {
+      const settled = this.pushOutOfPillars({ x: boss.x, y: boss.y }, boss.radius);
+      boss.x = settled.x;
+      boss.y = settled.y;
+      boss.chargeState = "idle";
+      boss.chargeCooldown = config.charge.intervalSec;
+    }
+    return true;
+  }
+
+  private fireBossBarrage(boss: EnemyEntity): void {
+    const barrage = waves.boss.phaseTwo.ringBarrage;
+    const angularStep = Math.PI * 2 / barrage.projectileCount;
+    const baseAngle = boss.barrageVolley * barrage.volleyRotationRatio * angularStep;
+    boss.barrageVolley += 1;
+    const lifetime = barrage.rangePx / barrage.projectileSpeedPxPerSec;
+    for (let index = 0; index < barrage.projectileCount; index += 1) {
+      const angle = baseAngle + index * angularStep;
+      const directionX = Math.cos(angle);
+      const directionY = Math.sin(angle);
+      const startX = boss.x + directionX * boss.radius;
+      const startY = boss.y + directionY * boss.radius;
+      const attack = this.acquireAttack();
+      Object.assign(attack, {
+        ...createAttack(),
+        id: this.createId("barrage"),
+        kind: "enemy_projectile",
+        x: startX,
+        y: startY,
+        originX: startX,
+        originY: startY,
+        targetX: startX + directionX * barrage.rangePx,
+        targetY: startY + directionY * barrage.rangePx,
+        vx: directionX * barrage.projectileSpeedPxPerSec,
+        vy: directionY * barrage.projectileSpeedPxPerSec,
+        radius: waves.simulation.projectileRadiusPx,
+        remaining: lifetime,
+        duration: lifetime,
+        targetId: "player",
+        sourceId: boss.id,
+        damage: barrage.damage,
+        enemyAttackKind: "boss_barrage",
+      });
+      this.activeAttacks.push(attack);
+      this.attackGrid.insert(attack);
+    }
   }
 
   private rebuildSpatialGrid(): void {
@@ -1736,7 +2059,11 @@ export class BattleEngine {
         const distance = Math.hypot(this.playerX - attack.x, this.playerY - attack.y);
         if (distance <= attack.radius + waves.simulation.playerRadiusPx) {
           const source = this.activeEnemies.find((enemy) => enemy.id === attack.sourceId);
-          this.damagePlayer(attack.damage, source, "projectile");
+          this.damagePlayer(
+            attack.damage,
+            source,
+            attack.enemyAttackKind === "boss_barrage" ? "boss_barrage" : "projectile",
+          );
           this.releaseAttack(attack, index);
         } else if (attack.remaining <= 0) {
           this.releaseAttack(attack, index);
@@ -1886,15 +2213,19 @@ export class BattleEngine {
     weaponId = "",
   ): void {
     if ((enemy.selfDestructAt !== undefined && source !== "self_destruct") ||
+      enemy.phaseTransitionRemaining > 0 ||
       !this.activeEnemies.includes(enemy)) {
       return;
     }
-    const applied = Math.min(enemy.health, Math.max(0, damage));
+    const applied = Math.min(enemy.health, Math.max(0, damage * enemy.incomingDamageMultiplier));
     enemy.health -= applied;
     if (source !== "self_destruct") this.recordDamage(source, applied, weaponId);
     this.createDamageText(enemy.x, enemy.y, applied, source, critical);
     if (enemy.health <= 0) {
       this.killEnemy(enemy);
+    } else if (enemy.bossPhase === 1 &&
+      enemy.health <= enemy.maxHealth * waves.boss.phaseTwo.triggerHealthPct / PERCENT_DENOMINATOR) {
+      this.enterBossPhaseTwo(enemy);
     }
   }
 
@@ -2391,57 +2722,124 @@ export class BattleEngine {
   private updatePeakVisibleEntityCount(): void {
     const halfWidth = this.viewportWidth / 2;
     const halfHeight = this.viewportHeight / 2;
-    const visible = (x: number, y: number, radius = 0): boolean =>
-      Math.abs(x - this.playerX) <= halfWidth + radius &&
-      Math.abs(y - this.playerY) <= halfHeight + radius;
-    let count = this.activeEnemies.filter((enemy) => visible(enemy.x, enemy.y, enemy.radius)).length;
-    count += this.activeAttacks.filter((attack) => visible(attack.x, attack.y, attack.radius)).length;
-    count += this.activePlants.filter((plant) => visible(plant.x, plant.y)).length;
-    count += this.activeOrbs.filter((orb) => visible(orb.x, orb.y, orb.radius)).length;
-    count += this.activeDamageTexts.filter((text) => visible(text.x, text.y)).length;
-    this.peakVisibleEntityCount = Math.max(this.peakVisibleEntityCount, count);
+    const playerX = this.playerX;
+    const playerY = this.playerY;
+    const visible = (x: number, y: number, radius: number): boolean =>
+      Math.abs(x - playerX) <= halfWidth + radius &&
+      Math.abs(y - playerY) <= halfHeight + radius;
+    let count = 0;
+    for (const enemy of this.activeEnemies) if (visible(enemy.x, enemy.y, enemy.radius)) count += 1;
+    for (const attack of this.activeAttacks) if (visible(attack.x, attack.y, attack.radius)) count += 1;
+    for (const plant of this.activePlants) if (visible(plant.x, plant.y, 0)) count += 1;
+    for (const orb of this.activeOrbs) if (visible(orb.x, orb.y, orb.radius)) count += 1;
+    for (const text of this.activeDamageTexts) if (visible(text.x, text.y, 0)) count += 1;
+    if (count > this.peakVisibleEntityCount) this.peakVisibleEntityCount = count;
   }
 
   private validateNumericalState(): void {
-    const values = [
-      this.elapsedSeconds,
-      this.playerX,
-      this.playerY,
-      this.playerStats.currentHp,
-      this.playerStats.maxHp,
-      this.playerStats.stats.finalDamageMultiplier,
-      ...Object.values(this.damageBySource),
-      ...Object.values(this.damageByWeapon),
-      ...this.activeEnemies.flatMap((enemy) => [
-        enemy.x, enemy.y, enemy.health, enemy.attackCooldown, enemy.contactCooldown,
-        enemy.warningRemaining, enemy.selfDestructAt ?? 0,
-      ]),
-      ...this.activeAttacks.flatMap((attack) => [
-        attack.x, attack.y, attack.originX, attack.originY, attack.targetX, attack.targetY,
-        attack.vx, attack.vy, attack.damage, attack.remaining,
-      ]),
-      ...this.activeSpawnRifts.flatMap((rift) => [
-        rift.x, rift.y, rift.remaining, rift.duration, rift.radius,
-      ]),
-      ...this.activePlants.flatMap((plant) => [
-        plant.x, plant.y, plant.remaining, plant.damagePerHit, plant.attackCooldown,
-      ]),
-      ...this.activeOrbs.map((orb) => orb.value),
-      ...this.activeDamageTexts.flatMap((text) => [
-        text.x, text.y, text.damage, text.remaining,
-      ]),
-      ...(this.activeTask
-        ? [
-            this.activeTask.x,
-            this.activeTask.y,
-            this.activeTask.remaining,
-            this.activeTask.progress,
-            this.activeTask.health,
-          ]
-        : []),
-    ];
-    if (!values.every(Number.isFinite)) {
-      throw new Error("Battle state contains a non-finite number");
+    const fault = this.findNumericFault();
+    if (fault === undefined) {
+      this.lastFinitePlayerX = this.playerX;
+      this.lastFinitePlayerY = this.playerY;
+      this.lastFinitePlayerHp = this.playerStats.currentHp;
+      return;
+    }
+    if (this.numericGuard === "throw") {
+      throw new Error(`Battle state contains a non-finite number (${fault})`);
+    }
+    this.numericFaultCountValue += 1;
+    this.repairNumericState();
+    this.onNumericFault?.(fault);
+  }
+
+  private findNumericFault(): string | undefined {
+    const finite = Number.isFinite;
+    if (!finite(this.elapsedSeconds)) return "elapsedSeconds";
+    if (!finite(this.playerX) || !finite(this.playerY)) return "player.position";
+    if (!finite(this.playerStats.currentHp) || !finite(this.playerStats.maxHp)) return "player.hp";
+    if (!finite(this.playerStats.stats.finalDamageMultiplier)) return "player.finalDamageMultiplier";
+    for (const value of Object.values(this.damageBySource)) if (!finite(value)) return "damageBySource";
+    for (const value of Object.values(this.damageByWeapon)) if (!finite(value)) return "damageByWeapon";
+    for (const enemy of this.activeEnemies) {
+      if (!isFiniteEnemy(enemy)) return `enemy:${enemy.id}`;
+    }
+    for (const attack of this.activeAttacks) {
+      if (!isFiniteAttack(attack)) return `attack:${attack.id}`;
+    }
+    for (const rift of this.activeSpawnRifts) {
+      if (!finite(rift.x) || !finite(rift.y) || !finite(rift.remaining) ||
+        !finite(rift.duration) || !finite(rift.radius)) return `rift:${rift.id}`;
+    }
+    for (const plant of this.activePlants) {
+      if (!finite(plant.x) || !finite(plant.y) || !finite(plant.remaining) ||
+        !finite(plant.damagePerHit) || !finite(plant.attackCooldown)) return `plant:${plant.id}`;
+    }
+    for (const orb of this.activeOrbs) if (!finite(orb.value)) return `orb:${orb.id}`;
+    for (const text of this.activeDamageTexts) {
+      if (!finite(text.x) || !finite(text.y) || !finite(text.damage) || !finite(text.remaining)) {
+        return `damageText:${text.id}`;
+      }
+    }
+    const task = this.activeTask;
+    if (task && (!finite(task.x) || !finite(task.y) || !finite(task.remaining) ||
+      !finite(task.progress) || !finite(task.health))) return `task:${task.definitionId}`;
+    return undefined;
+  }
+
+  /** Removes or restores corrupted state so a released build keeps running. */
+  private repairNumericState(): void {
+    const finite = Number.isFinite;
+    if (!finite(this.playerX) || !finite(this.playerY)) {
+      this.playerX = this.lastFinitePlayerX;
+      this.playerY = this.lastFinitePlayerY;
+      this.prevPlayerX = this.playerX;
+      this.prevPlayerY = this.playerY;
+    }
+    if (!finite(this.playerStats.currentHp)) {
+      this.playerStats.setCurrentHp(this.lastFinitePlayerHp);
+    }
+    for (const key of Object.keys(this.damageBySource) as BattleDamageSource[]) {
+      if (!finite(this.damageBySource[key])) this.damageBySource[key] = 0;
+    }
+    for (const key of Object.keys(this.damageByWeapon)) {
+      if (!finite(this.damageByWeapon[key]!)) this.damageByWeapon[key] = 0;
+    }
+    for (let index = this.activeEnemies.length - 1; index >= 0; index -= 1) {
+      const enemy = this.activeEnemies[index]!;
+      if (isFiniteEnemy(enemy)) continue;
+      this.activeEnemies.splice(index, 1);
+      this.spatialGrid.remove(enemy);
+      this.enemyPool.release(enemy);
+    }
+    for (let index = this.activeAttacks.length - 1; index >= 0; index -= 1) {
+      const attack = this.activeAttacks[index]!;
+      if (!isFiniteAttack(attack)) this.releaseAttack(attack, index);
+    }
+    for (let index = this.activeSpawnRifts.length - 1; index >= 0; index -= 1) {
+      const rift = this.activeSpawnRifts[index]!;
+      if (!finite(rift.x) || !finite(rift.y) || !finite(rift.remaining) ||
+        !finite(rift.duration) || !finite(rift.radius)) this.activeSpawnRifts.splice(index, 1);
+    }
+    for (let index = this.activePlants.length - 1; index >= 0; index -= 1) {
+      const plant = this.activePlants[index]!;
+      if (!finite(plant.x) || !finite(plant.y) || !finite(plant.remaining) ||
+        !finite(plant.damagePerHit) || !finite(plant.attackCooldown)) this.releasePlant(plant, index);
+    }
+    for (let index = this.activeOrbs.length - 1; index >= 0; index -= 1) {
+      const orb = this.activeOrbs[index]!;
+      if (!finite(orb.value)) this.releaseOrb(orb, index);
+    }
+    for (let index = this.activeDamageTexts.length - 1; index >= 0; index -= 1) {
+      const text = this.activeDamageTexts[index]!;
+      if (finite(text.x) && finite(text.y) && finite(text.damage) && finite(text.remaining)) continue;
+      this.damageTextGrid.remove(text);
+      this.damageTextPool.release(text);
+      this.activeDamageTexts.splice(index, 1);
+    }
+    const task = this.activeTask;
+    if (task && (!finite(task.x) || !finite(task.y) || !finite(task.remaining) ||
+      !finite(task.progress) || !finite(task.health))) {
+      this.activeTask = undefined;
     }
   }
 
@@ -2478,6 +2876,7 @@ export class BattleEngine {
       bossRedAreaAttackCount: this.bossRedAreaAttackCount,
       bossRedAreaHitCount: this.bossRedAreaHitCount,
       bossRedAreaMitigatedHitCount: this.bossRedAreaMitigatedHitCount,
+      bossPhaseReached: this.bossPhaseReached,
     });
     this.resultValue = result;
     this.modalQueue.length = 0;
@@ -2598,7 +2997,37 @@ function createEnemy(): EnemyEntity {
     bossSpawnTime: 0,
     canSelfDestruct: false,
     selfDestructAt: undefined,
+    prevX: 0,
+    prevY: 0,
+    interpStep: -1,
+    bossPhase: 0,
+    phaseTransitionRemaining: 0,
+    barrageCooldown: 0,
+    barrageVolley: 0,
+    chargeState: "idle",
+    chargeCooldown: 0,
+    chargeWindupRemaining: 0,
+    chargeFromX: 0,
+    chargeFromY: 0,
+    chargeToX: 0,
+    chargeToY: 0,
+    chargeHitApplied: false,
+    incomingDamageMultiplier: 1,
   };
+}
+
+function isFiniteEnemy(enemy: EnemyEntity): boolean {
+  return Number.isFinite(enemy.x) && Number.isFinite(enemy.y) && Number.isFinite(enemy.health) &&
+    Number.isFinite(enemy.attackCooldown) && Number.isFinite(enemy.contactCooldown) &&
+    Number.isFinite(enemy.warningRemaining) && Number.isFinite(enemy.selfDestructAt ?? 0);
+}
+
+function isFiniteAttack(attack: AttackEntity): boolean {
+  return Number.isFinite(attack.x) && Number.isFinite(attack.y) &&
+    Number.isFinite(attack.originX) && Number.isFinite(attack.originY) &&
+    Number.isFinite(attack.targetX) && Number.isFinite(attack.targetY) &&
+    Number.isFinite(attack.vx) && Number.isFinite(attack.vy) &&
+    Number.isFinite(attack.damage) && Number.isFinite(attack.remaining);
 }
 
 function isVisibleAttack(attack: AttackEntity): boolean {
@@ -2630,6 +3059,10 @@ function createAttack(): AttackEntity {
     attackKind: undefined,
     critical: false,
     projectileRadius: 0,
+    prevX: 0,
+    prevY: 0,
+    interpStep: -1,
+    enemyAttackKind: "projectile",
   };
 }
 

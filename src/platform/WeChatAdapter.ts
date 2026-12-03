@@ -9,7 +9,7 @@ import type {
   UiPointerListener,
 } from "./IPlatformAdapter";
 import type { AudioContextPort } from "./audio";
-import { clampDevicePixelRatio } from "./geometry";
+import { clampDevicePixelRatio, readSafeAreaInsets } from "./geometry";
 
 interface WeChatWindowInfo {
   readonly screenWidth?: number;
@@ -18,7 +18,13 @@ interface WeChatWindowInfo {
   readonly windowHeight?: number;
   readonly pixelRatio?: number;
   readonly statusBarHeight?: number;
-  readonly safeArea?: { readonly y?: number; readonly top?: number };
+  readonly safeArea?: {
+    readonly y?: number;
+    readonly top?: number;
+    readonly left?: number;
+    readonly right?: number;
+    readonly bottom?: number;
+  };
 }
 
 interface WeChatTouchPoint {
@@ -58,6 +64,25 @@ interface WeChatApi {
   setStorageSync?<Value>(key: string, value: Value): void;
   vibrateShort?(options?: { type?: "heavy" | "medium" | "light" }): void;
   createWebAudioContext?(): AudioContextPort;
+  setClipboardData?(options: {
+    data: string;
+    success?: () => void;
+    fail?: (error: unknown) => void;
+  }): void;
+  showKeyboard?(options: {
+    defaultValue: string;
+    maxLength: number;
+    multiple: boolean;
+    confirmHold: boolean;
+    confirmType: "done" | "next" | "search" | "go" | "send";
+    success?: () => void;
+    fail?: (error: unknown) => void;
+  }): void;
+  hideKeyboard?(options?: object): void;
+  onKeyboardConfirm?(listener: (result: { value?: string }) => void): void;
+  offKeyboardConfirm?(listener: (result: { value?: string }) => void): void;
+  onKeyboardComplete?(listener: (result: { value?: string }) => void): void;
+  offKeyboardComplete?(listener: (result: { value?: string }) => void): void;
 }
 
 export class WeChatAdapter implements IPlatformAdapter {
@@ -69,6 +94,7 @@ export class WeChatAdapter implements IPlatformAdapter {
   private readonly showListeners = new Set<LifecycleListener>();
   private readonly pointerListeners = new Set<UiPointerListener>();
   private screenInfo: ScreenInfo;
+  private maxDevicePixelRatio = Number.POSITIVE_INFINITY;
 
   constructor(private readonly api: WeChatApi) {
     this.canvasElement = api.createCanvas();
@@ -157,6 +183,66 @@ export class WeChatAdapter implements IPlatformAdapter {
     this.api.vibrateShort?.({ type });
   }
 
+  setMaxDevicePixelRatio(maximum: number): void {
+    if (!Number.isFinite(maximum) || maximum <= 0 || maximum === this.maxDevicePixelRatio) return;
+    this.maxDevicePixelRatio = maximum;
+    this.screenInfo = this.readScreenInfo();
+    this.applyCanvasSize();
+  }
+
+  copyText(text: string): Promise<boolean> {
+    return new Promise((resolve) => {
+      if (!this.api.setClipboardData) {
+        resolve(false);
+        return;
+      }
+      try {
+        this.api.setClipboardData({ data: text, success: () => resolve(true), fail: () => resolve(false) });
+      } catch {
+        resolve(false);
+      }
+    });
+  }
+
+  requestTextInput(options: { readonly title: string; readonly maxLength: number }): Promise<string | null> {
+    const api = this.api;
+    return new Promise((resolve) => {
+      if (!api.showKeyboard || !api.onKeyboardConfirm) {
+        resolve(null);
+        return;
+      }
+      let settled = false;
+      const finish = (value: string | null): void => {
+        if (settled) return;
+        settled = true;
+        api.offKeyboardConfirm?.(onConfirm);
+        api.offKeyboardComplete?.(onComplete);
+        try {
+          api.hideKeyboard?.();
+        } catch {
+          // Hiding an already closed keyboard is harmless.
+        }
+        resolve(value);
+      };
+      const onConfirm = (result: { value?: string }): void => finish(result.value ?? "");
+      const onComplete = (): void => finish(null);
+      api.onKeyboardConfirm(onConfirm);
+      api.onKeyboardComplete?.(onComplete);
+      try {
+        api.showKeyboard({
+          defaultValue: "",
+          maxLength: options.maxLength,
+          multiple: false,
+          confirmHold: false,
+          confirmType: "done",
+          fail: () => finish(null),
+        });
+      } catch {
+        finish(null);
+      }
+    });
+  }
+
   requestAnimationFrame(callback: FrameRequestCallback): number {
     if (typeof requestAnimationFrame === "function") {
       return requestAnimationFrame(callback);
@@ -205,9 +291,10 @@ export class WeChatAdapter implements IPlatformAdapter {
     return {
       width,
       height,
-      dpr: clampDevicePixelRatio(info.pixelRatio ?? 1),
+      dpr: Math.min(clampDevicePixelRatio(info.pixelRatio ?? 1), this.maxDevicePixelRatio),
       safeAreaTop,
       menuButtonRect: this.readMenuButtonRect(),
+      safeAreaInsets: readSafeAreaInsets(width, height, info.safeArea),
     };
   }
 

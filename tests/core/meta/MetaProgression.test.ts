@@ -42,7 +42,7 @@ describe("MetaProgression", () => {
     expect(invalidFields.gold).toBe(0);
     expect(invalidFields.talents).toEqual({ t_hp: talents.levelCap, t_atk: 0, t_spd: 0, t_pickup: 3, t_luck: 5 });
     expect(invalidFields.bestSurvivalSec).toBe(0);
-    expect(invalidFields.settings).toEqual({ sfx: true, vibrate: false });
+    expect(invalidFields.settings).toEqual({ ...talents.save.defaultValue.settings, sfx: true, vibrate: false });
     expect(sanitizeSave({ ...invalidFields, schemaVersion: talents.save.schemaVersion + 1 }))
       .toEqual(talents.save.defaultValue);
   });
@@ -79,7 +79,7 @@ describe("MetaProgression", () => {
     const meta = new MetaProgression(storage);
     meta.updateSetting("sfx", false);
     meta.updateSetting("vibrate", false);
-    expect(meta.save.settings).toEqual({ sfx: false, vibrate: false });
+    expect(meta.save.settings).toEqual({ ...talents.save.defaultValue.settings, sfx: false, vibrate: false });
     expect(storage.writes).toBe(3);
   });
 });

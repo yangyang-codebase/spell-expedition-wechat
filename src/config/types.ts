@@ -27,6 +27,28 @@ export interface GameConfig {
     levelLinear: number;
     levelQuadratic: number;
   };
+  presentation: PresentationConfig;
+}
+
+export interface QualityPresetConfig {
+  maxDevicePixelRatio: number;
+  particleBudget: number;
+  ambientParticles: boolean;
+}
+
+export interface PresentationConfig {
+  feedback: {
+    playerHitCueMinIntervalSec: number;
+    vibrationMinIntervalSec: number;
+  };
+  runtimeGuard: {
+    maxConsecutiveFrameErrors: number;
+    maxLoggedErrors: number;
+  };
+  quality: {
+    high: QualityPresetConfig;
+    low: QualityPresetConfig;
+  };
 }
 
 export interface WavePhase {
@@ -45,6 +67,24 @@ export interface WavePhase {
   eliteGuaranteedDropCount?: number;
   finalBossSpawnSec?: number;
   bossAttackWarning?: string;
+  /** Periodic reinforcement waves while the final Boss fight is running (V1.1). */
+  bossWaves?: BossWavesConfig;
+}
+
+export interface BossWavesConfig {
+  /** Delay after the phase start before the first wave. */
+  firstDelaySec: number;
+  intervalSec: number;
+  /** Wave interval once the Boss has entered phase two. */
+  phaseTwoIntervalSec: number;
+  /** Number of nests that open at once; each picks a different nest near the player. */
+  riftCount: number;
+  packSize: { minimum: number; maximum: number };
+  enemyTypeIds: readonly string[];
+  enemySpawnWeights: Readonly<Partial<Record<string, number>>>;
+  eliteFirstDelaySec: number;
+  eliteIntervalSec: number;
+  eliteSpawnCount: number;
 }
 
 export interface SelfDestructEnemyConfig {
@@ -320,6 +360,38 @@ export interface WavesBossConfig {
     radiusPx: number;
     warningDurationSec: number;
     intervalSec: number;
+  };
+  phaseTwo: BossPhaseTwoConfig;
+  /** Extra damage reduction the Boss itself has, added to the arrival aura (V1.1). */
+  damageReductionPct: number;
+  /** Applied to every enemy alive when the Boss appears and to every enemy spawned afterwards (V1.1). */
+  arrivalAura: {
+    enemyHealthBonusPct: number;
+    enemyDamageReductionPct: number;
+  };
+}
+
+export interface BossPhaseTwoConfig {
+  triggerHealthPct: number;
+  transitionSec: number;
+  moveSpeedMultiplier: number;
+  redAreaIntervalMultiplier: number;
+  ringBarrage: {
+    firstDelaySec: number;
+    intervalSec: number;
+    projectileCount: number;
+    volleyRotationRatio: number;
+    projectileSpeedPxPerSec: number;
+    rangePx: number;
+    damage: number;
+  };
+  charge: {
+    firstDelaySec: number;
+    intervalSec: number;
+    windupSec: number;
+    distancePx: number;
+    speedPxPerSec: number;
+    damage: number;
   };
 }
 
@@ -624,6 +696,8 @@ export interface TalentsConfig {
   save: {
     storageKey: string;
     schemaVersion: number;
+    /** Older schema versions that are migrated instead of reset. */
+    migratableSchemaVersions: readonly number[];
     defaultValue: {
       schemaVersion: number;
       gold: number;
@@ -636,8 +710,19 @@ export interface TalentsConfig {
       };
       bestSurvivalSec: number;
       totalClears: number;
-      settings: { sfx: boolean; vibrate: boolean };
+      settings: {
+        sfx: boolean;
+        vibrate: boolean;
+        quality: string;
+        screenShake: boolean;
+        damageNumbers: boolean;
+        joystickMode: string;
+      };
     };
+  };
+  saveCode: {
+    prefix: string;
+    maxLength: number;
   };
 }
 

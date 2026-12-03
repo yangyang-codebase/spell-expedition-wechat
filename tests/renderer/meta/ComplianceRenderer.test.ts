@@ -59,7 +59,7 @@ describe("compliance panels", () => {
     const gradient = { addColorStop: () => undefined };
     const context = new Proxy({} as Record<string, unknown>, {
       get(_target, property) {
-        if (property === "createRadialGradient") return () => gradient;
+        if (property === "createRadialGradient" || property === "createLinearGradient") return () => gradient;
         return () => undefined;
       },
       set(target, property, value) {

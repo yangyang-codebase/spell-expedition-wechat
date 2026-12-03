@@ -20,5 +20,27 @@
     "constant": 12,
     "levelLinear": 8,
     "levelQuadratic": 2.2
+  },
+  "presentation": {
+    "feedback": {
+      "playerHitCueMinIntervalSec": 0.2,
+      "vibrationMinIntervalSec": 0.35
+    },
+    "runtimeGuard": {
+      "maxConsecutiveFrameErrors": 30,
+      "maxLoggedErrors": 5
+    },
+    "quality": {
+      "high": {
+        "maxDevicePixelRatio": 2,
+        "particleBudget": 220,
+        "ambientParticles": true
+      },
+      "low": {
+        "maxDevicePixelRatio": 1,
+        "particleBudget": 60,
+        "ambientParticles": false
+      }
+    }
   }
 }

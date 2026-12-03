@@ -6,7 +6,8 @@ export class MetaInputController {
   private readonly pressed = new Map<number, MetaAction>();
 
   setLayout(layout: MetaLayout): void {
-    if (this.layout?.view !== layout.view || this.layout?.scale !== layout.scale) this.reset();
+    if (this.layout?.view !== layout.view || this.layout?.scale !== layout.scale ||
+      Boolean(this.layout?.confirm) !== Boolean(layout.confirm)) this.reset();
     this.layout = layout;
   }
 
@@ -40,6 +41,6 @@ export class MetaInputController {
 
 function sameAction(first: MetaAction, second: MetaAction): boolean {
   return first.type === second.type &&
-    (!('talentId' in first) || ('talentId' in second && first.talentId === second.talentId)) &&
-    (!('setting' in first) || ('setting' in second && first.setting === second.setting));
+    (!("talentId" in first) || ("talentId" in second && first.talentId === second.talentId)) &&
+    (!("setting" in first) || ("setting" in second && first.setting === second.setting));
 }

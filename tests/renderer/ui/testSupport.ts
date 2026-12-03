@@ -85,14 +85,19 @@ export function createMockContext(
     "quadraticCurveTo",
     "restore",
     "save",
+    "scale",
     "setLineDash",
     "setTransform",
     "stroke",
+    "strokeRect",
+    "strokeText",
     "translate",
     "rotate",
   ]);
+  const gradient = { addColorStop: () => undefined };
   const context = new Proxy({} as Record<string, unknown>, {
     get(_target, property) {
+      if (property === "createLinearGradient" || property === "createRadialGradient") return () => gradient;
       if (typeof property === "string" && methods.has(property)) {
         return (...args: unknown[]) => onMethod?.(property, args);
       }

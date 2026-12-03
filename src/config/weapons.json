@@ -1,6 +1,13 @@
 {
   "initialWeaponId": "w_missile",
-  "upgradePoolWeaponIds": ["w_missile", "w_fireball", "w_pulse", "w_meteor", "w_sword", "w_beam"],
+  "upgradePoolWeaponIds": [
+    "w_missile",
+    "w_fireball",
+    "w_pulse",
+    "w_meteor",
+    "w_sword",
+    "w_beam"
+  ],
   "levelCap": 4,
   "growth": {
     "damageMultiplierPerLevel": 2.8,
@@ -17,7 +24,10 @@
       "mechanic": "自动追踪最近敌人的高频单体飞弹",
       "baseDamage": 15,
       "attackIntervalSec": 0.8,
-      "size": { "kind": "radius", "basePx": 8 },
+      "size": {
+        "kind": "radius",
+        "basePx": 8
+      },
       "visual": "发光棱形飞镖与短拖尾"
     },
     {
@@ -43,16 +53,19 @@
         "explosionOuterRingWidthPx": 4,
         "explosionInnerRingWidthPx": 1.5,
         "explosionInnerRadiusRatio": 0.72,
-        "spriteColor": "#ff6b2d",
-        "spriteCoreColor": "#fff1bd",
-        "spriteDetailColor": "#ffd27b",
-        "trailOuterColor": "#b52e19",
-        "trailInnerColor": "#ff7b31",
-        "explosionFillColor": "#ff4f20",
-        "explosionOuterColor": "#ff6a32",
-        "explosionInnerColor": "#fff0b2"
+        "spriteColor": "#F2A93B",
+        "spriteCoreColor": "#FFF1C8",
+        "spriteDetailColor": "#FFD27A",
+        "trailOuterColor": "#8E1B1B",
+        "trailInnerColor": "#F2A93B",
+        "explosionFillColor": "#D2531F",
+        "explosionOuterColor": "#F2A93B",
+        "explosionInnerColor": "#FFE9B0"
       },
-      "size": { "kind": "explosion_radius", "basePx": 54 },
+      "size": {
+        "kind": "explosion_radius",
+        "basePx": 54
+      },
       "visual": "暗橙亮芯火球与火尾拖曳，命中后扩散橙红爆裂环"
     },
     {
@@ -61,7 +74,10 @@
       "mechanic": "以主角为中心周期扩散环形冲击波",
       "baseDamage": 28,
       "attackIntervalSec": 2.4,
-      "size": { "kind": "radius", "basePx": 85 },
+      "size": {
+        "kind": "radius",
+        "basePx": 85
+      },
       "visual": "扩散式霓虹双光环"
     },
     {
@@ -70,7 +86,10 @@
       "mechanic": "随机锁定屏内敌人头顶范围轰炸",
       "baseDamage": 44,
       "attackIntervalSec": 2,
-      "size": { "kind": "explosion_radius", "basePx": 42 },
+      "size": {
+        "kind": "explosion_radius",
+        "basePx": 42
+      },
       "visual": "预警圈、坠落光束与爆环"
     },
     {
@@ -81,10 +100,10 @@
       "attackIntervalSec": 1.5,
       "slashArcDeg": 120,
       "swordVisual": {
-        "fillColor": "#249fc4",
-        "innerFillColor": "#b5f4ff",
-        "outerBladeColor": "#efffff",
-        "innerBladeColor": "#60dfff",
+        "fillColor": "#E9DCC2",
+        "innerFillColor": "#FFF4DC",
+        "outerBladeColor": "#FFF6E2",
+        "innerBladeColor": "#F2A93B",
         "fillAlphaPct": 18,
         "innerFillAlphaPct": 24,
         "innerRadiusRatio": 0.58,
@@ -92,28 +111,31 @@
         "outerBladeWidthRatio": 0.13,
         "innerBladeAlphaPct": 58,
         "innerBladeRadiusRatio": 0.94,
-      "innerBladeWidthRatio": 0.045,
-      "sweepDurationRatio": 0.5,
-      "bladeStartRatio": 0.22,
-      "bladeWidthRatio": 0.2,
-      "bladeTipWidthRatio": 0.045,
-      "bladeSpineWidthRatio": 0.035,
-      "guardWidthRatio": 0.34,
-      "guardThicknessRatio": 0.06,
-      "handleLengthRatio": 0.2,
-      "handleWidthRatio": 0.07,
-      "pommelRadiusRatio": 0.06,
-      "bladeColor": "#25343c",
-      "bladeEdgeColor": "#b9f5ff",
-      "bladeSpineColor": "#ffffff",
-      "guardColor": "#c59b48",
-      "handleColor": "#26313a",
-      "pommelColor": "#8feaff",
-      "trailColor": "#8eeaff",
-      "trailAlphaPct": 30,
-      "trailMaximumWidthRatio": 0.22
+        "innerBladeWidthRatio": 0.045,
+        "sweepDurationRatio": 0.5,
+        "bladeStartRatio": 0.22,
+        "bladeWidthRatio": 0.2,
+        "bladeTipWidthRatio": 0.045,
+        "bladeSpineWidthRatio": 0.035,
+        "guardWidthRatio": 0.34,
+        "guardThicknessRatio": 0.06,
+        "handleLengthRatio": 0.2,
+        "handleWidthRatio": 0.07,
+        "pommelRadiusRatio": 0.06,
+        "bladeColor": "#CDBFA4",
+        "bladeEdgeColor": "#FFF6E2",
+        "bladeSpineColor": "#F2A93B",
+        "guardColor": "#C9A24A",
+        "handleColor": "#2A2320",
+        "pommelColor": "#F2A93B",
+        "trailColor": "#F2A93B",
+        "trailAlphaPct": 30,
+        "trailMaximumWidthRatio": 0.22
       },
-      "size": { "kind": "slash_radius", "basePx": 90 },
+      "size": {
+        "kind": "slash_radius",
+        "basePx": 90
+      },
       "visual": "半透明实心扇形与高亮弯月刀光"
     },
     {
@@ -124,7 +146,11 @@
       "attackIntervalSec": 3,
       "beamDurationSec": 1.2,
       "damageTickIntervalSec": 0.2,
-      "size": { "kind": "beam_width", "basePx": 14, "length": "full_screen" },
+      "size": {
+        "kind": "beam_width",
+        "basePx": 14,
+        "length": "full_screen"
+      },
       "visual": "白芯与外层霓虹光晕直线"
     }
   ]

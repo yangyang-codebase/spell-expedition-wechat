@@ -7,5 +7,6 @@ export type {
 export { WorldRenderer, screenEdgePoint, worldToScreen } from "./WorldRenderer";
 export type {
   ScreenPoint,
+  WorldPresentation,
   WorldRendererOptions,
 } from "./WorldRenderer";

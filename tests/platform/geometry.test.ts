@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import { calculateTopBarInsets, clampDevicePixelRatio, MAX_DEVICE_PIXEL_RATIO } from "../../src/platform/geometry";
+import {
+  calculateTopBarInsets,
+  clampDevicePixelRatio,
+  logicalSafeAreaInsets,
+  MAX_DEVICE_PIXEL_RATIO,
+  readSafeAreaInsets,
+} from "../../src/platform/geometry";
 import { WeChatAdapter } from "../../src/platform/WeChatAdapter";
 
 describe("platform screen geometry", () => {
@@ -51,6 +57,7 @@ describe("platform screen geometry", () => {
       dpr: 2,
       safeAreaTop: 24,
       menuButtonRect: { x: 275, y: 12, width: 88, height: 32 },
+      safeAreaInsets: { left: 0, right: 0, bottom: 0 },
     });
     expect(adapter.getCanvas()).toMatchObject({ width: 750, height: 1334 });
     expect(setTransform).toHaveBeenCalledWith(2, 0, 0, 2, 0, 0);
@@ -104,5 +111,32 @@ describe("platform screen geometry", () => {
     });
 
     expect(adapter.getScreenInfo().safeAreaTop).toBe(28);
+  });
+  it("reads landscape left, right, and bottom safe-area insets from WeChat window info", () => {
+    const canvas = {
+      width: 0,
+      height: 0,
+      getContext: () => ({ setTransform: vi.fn() }) as unknown as CanvasRenderingContext2D,
+    };
+    const adapter = new WeChatAdapter({
+      createCanvas: () => canvas,
+      getWindowInfo: () => ({
+        windowWidth: 844,
+        windowHeight: 390,
+        pixelRatio: 3,
+        statusBarHeight: 0,
+        safeArea: { left: 47, right: 797, top: 0, bottom: 369 },
+      }),
+      getMenuButtonBoundingClientRect: () => ({ x: 700, y: 10, width: 87, height: 32 }),
+    });
+    expect(adapter.getScreenInfo().safeAreaInsets).toEqual({ left: 47, right: 47, bottom: 21 });
+  });
+
+  it("ignores missing or implausible safe-area values", () => {
+    expect(readSafeAreaInsets(844, 390, undefined)).toEqual({ left: 0, right: 0, bottom: 0 });
+    expect(readSafeAreaInsets(844, 390, { left: Number.NaN, right: 900, bottom: 10 }))
+      .toEqual({ left: 0, right: 0, bottom: 0 });
+    expect(logicalSafeAreaInsets({ left: 47, right: 47, bottom: 21 }, 390 / 375))
+      .toEqual({ left: 47 / (390 / 375), right: 47 / (390 / 375), bottom: 21 / (390 / 375) });
   });
 });

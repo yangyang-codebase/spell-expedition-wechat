@@ -1,6 +1,9 @@
 {
   "selection": {
-    "unlockLevels": [4, 12],
+    "unlockLevels": [
+      4,
+      12
+    ],
     "firstSelectionChoices": 3,
     "secondSelectionChoices": 2,
     "maxSkillsPerRun": 2,
@@ -25,13 +28,13 @@
       "name": "魔化",
       "durationSec": 10,
       "effectsPerPlayerLevelPct": {
-        "attackSpeed": 5,
-        "damage": 5,
-        "critRate": 0.5,
-        "critDamage": 3.75,
-        "moveSpeed": 2.5
+        "attackSpeed": 2.5,
+        "damage": 2.5,
+        "critRate": 0.25,
+        "critDamage": 1.875,
+        "moveSpeed": 1.25
       },
-      "lifestealPct": 3,
+      "lifestealPct": 2,
       "bounds": {
         "attackSpeedBonusCapPct": 250,
         "attackSpeedOverflowDestination": "final_damage_multiplier",
@@ -45,12 +48,12 @@
       "id": "s_holy",
       "name": "圣御",
       "durationSec": 15,
-      "damageReductionPct": 15,
-      "lifestealPctPerPlayerLevel": 0.56,
-      "maxHpBonusPctPerPlayerLevel": 3.33,
+      "damageReductionPct": 7.5,
+      "lifestealPctPerPlayerLevel": 0.28,
+      "maxHpBonusPctPerPlayerLevel": 1.665,
       "reflection": {
         "layersPerWeaponHit": 1,
-        "damagePctOfCurrentMaxHpPerLayer": 0.83,
+        "damagePctOfCurrentMaxHpPerLayer": 0.415,
         "maxLayers": 20,
         "layerTriggerCooldownSec": 0.15,
         "clearsOnEnd": true,
@@ -64,12 +67,12 @@
       "id": "s_life",
       "name": "生命",
       "durationSec": 20,
-      "maxHpBonusPct": 50,
+      "maxHpBonusPct": 25,
       "experienceMagnetOnActivation": true,
-      "experienceGainMultiplierPct": 150,
+      "experienceGainMultiplierPct": 125,
       "carnivorousPlant": {
         "spawnCountFormula": "player_level",
-        "damagePctOfCurrentMaxHpPerPlayerLevel": 0.5,
+        "damagePctOfCurrentMaxHpPerPlayerLevel": 0.25,
         "lifestealPct": 33.3,
         "lifestealRecipient": "player",
         "lifetimeSec": 20,

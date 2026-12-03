@@ -1,9 +1,10 @@
 {
   "name": "black-rogue",
-  "version": "1.0.0",
-  "description": "单机微信竖屏小游戏",
+  "version": "1.1.0",
+  "description": "单机微信横屏小游戏《黑色肉鸽》",
   "scripts": {
     "test": "vitest run",
+    "sim": "vitest run --config vitest.sim.config.ts",
     "dev": "vite",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
