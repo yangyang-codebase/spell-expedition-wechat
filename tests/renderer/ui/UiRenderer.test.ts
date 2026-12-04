@@ -219,7 +219,7 @@ describe("UI renderer", () => {
         currentHp: 123,
         stats: calculatePlayerStats({
           playerLevel: 12,
-          talentLevels: { t_hp: 2, t_atk: 2, t_spd: 1, t_pickup: 2, t_luck: 3 },
+          talentLevels: { t_hp: 2, t_atk: 2, t_spd: 1, t_pickup: 2, t_luck: 3, t_lifesteal: 5 },
           buffs: [
             { id: "b_regen", rarity: "rare" },
             { id: "b_atk", rarity: "epic" },
@@ -264,6 +264,8 @@ describe("UI renderer", () => {
     expect(labels.some((label) => label.includes("魔化"))).toBe(true);
     expect(labels.some((label) => label.includes("圣御"))).toBe(true);
     expect(labels).toContain("武器：火球2 | 技能：魔化生效0:05·圣御0:25");
+    expect(labels).toContain("天+0.8% 技+5.36%");
+    expect(main.texts.find(({ text }) => text === "6.16%")?.fillStyle).toBe(SKILL_COLORS.s_demon);
     expect(labels.some((label) => label.includes("Buff +0%"))).toBe(false);
     expect(labels).not.toContain("Buff+0%");
     expect(labels.some((label) => label.includes("来源："))).toBe(false);
@@ -326,6 +328,29 @@ describe("UI renderer", () => {
     expect(summary?.maxWidth).toBeLessThanOrEqual(
       summary!.x - (layout.attributesPanel!.rect.x + 112),
     );
+    expect(main.shadowBlurWrites).toBe(0);
+  });
+
+  it("shows permanent lifesteal in the attribute panel and highlights it without an active skill", () => {
+    const main = createAttributeRenderCapture();
+    const renderer = new UiRenderer(main.context, createViewport());
+    const stats = calculatePlayerStats({
+      playerLevel: 1,
+      talentLevels: { t_lifesteal: 5 },
+    });
+    renderer.setAttributesOpen(true);
+
+    renderer.render(createSnapshot({
+      player: {
+        ...createSnapshot().player,
+        stats,
+      },
+    }), new UiInputController());
+
+    const drawnTexts = main.texts.map(({ text }) => text);
+    expect(drawnTexts).toContain("0.8%");
+    expect(drawnTexts).toContain("天+0.8%");
+    expect(main.texts.find(({ text }) => text === "0.8%")?.fillStyle).toBe(RUIN.bone);
     expect(main.shadowBlurWrites).toBe(0);
   });
 

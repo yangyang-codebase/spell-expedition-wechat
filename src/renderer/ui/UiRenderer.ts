@@ -914,10 +914,13 @@ function createAttributeColumns(snapshot: BattleSnapshot): AttributeColumns {
       },
       {
         label: "实时吸血",
-        value: `${formatShort(skillLayer.lifestealPct)}%`,
-        details: attributeSources([["技", skillLayer.lifestealPct]]),
+        value: `${formatShort(stats.lifestealPct)}%`,
+        details: attributeSources([
+          ["天", talents.lifestealPct],
+          ["技", skillLayer.lifestealPct],
+        ]),
         valueColor: attributeValueColor(
-          isVisibleValue(skillLayer.lifestealPct),
+          isVisibleValue(stats.lifestealPct),
           snapshot,
           ["s_demon", "s_holy"],
         ),

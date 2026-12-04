@@ -38,6 +38,7 @@ const TALENT_GLYPHS: Readonly<Record<string, string>> = {
   t_spd: "疾",
   t_pickup: "引",
   t_luck: "运",
+  t_lifesteal: "噬",
 };
 
 export class MetaRenderer {
@@ -235,7 +236,8 @@ export class MetaRenderer {
       context.fillStyle = RUIN.boneMuted;
       context.font = bodyFont(10);
       context.fillText(describeBonus(row.totalBonus, row.valueUnit), row.rect.x + 42, row.rect.y + 34, row.rect.width - 52);
-      for (let level = 0; level < talentConfig.levelCap; level += 1) {
+      const maxLevel = definition.maxLevel ?? talentConfig.levelCap;
+      for (let level = 0; level < maxLevel; level += 1) {
         drawDiamond(
           context,
           row.rect.x + 18 + level * 12,
@@ -322,7 +324,8 @@ export class MetaRenderer {
 }
 
 function describeBonus(value: number, unit: string): string {
-  return unit === "percent" ? `累计 +${value}%` : `累计 +${value} 幸运`;
+  const roundedValue = Number(value.toFixed(2));
+  return unit === "percent" ? `累计 +${roundedValue}%` : `累计 +${roundedValue} 幸运`;
 }
 
 function formatTime(seconds: number): string {

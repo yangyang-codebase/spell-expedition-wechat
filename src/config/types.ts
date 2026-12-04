@@ -731,6 +731,7 @@ export interface TalentDefinition {
   id: string;
   name: string;
   bonusPerLevel: number;
+  maxLevel?: number;
   valueUnit: string;
 }
 
@@ -753,6 +754,7 @@ export interface TalentsConfig {
         t_spd: number;
         t_pickup: number;
         t_luck: number;
+        t_lifesteal: number;
       };
       bestSurvivalSec: number;
       totalClears: number;

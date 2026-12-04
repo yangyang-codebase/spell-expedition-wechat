@@ -10,12 +10,20 @@ export type SaveCodeResult =
 const BASE64URL_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 const BASE64URL_PATTERN = /^[A-Za-z0-9_-]+$/;
 const CHECKSUM_PATTERN = /^[0-9a-f]{8}$/;
+// The new talent is appended to the array, so the preceding BR2 format has one fewer level.
+const LEGACY_TALENT_COUNT = TALENT_IDS.length - 1;
 
 /** Encodes progress as `PREFIX-<base64url JSON>-<fnv1a32 hex>`. Pure TypeScript; no `btoa` needed. */
 export function encodeSaveCode(progress: SaveProgress): string {
+  const levels = TALENT_IDS.map((id) => progress.talents[id]);
+  if (!levels.every((level, index) =>
+    isCounter(level) && level <= getTalentMaxLevel(TALENT_IDS[index]!),
+  )) {
+    throw new RangeError("Talent level is outside the configured range");
+  }
   const payload = encodeBase64Url(JSON.stringify({
     g: progress.gold,
-    t: TALENT_IDS.map((id) => progress.talents[id]),
+    t: levels,
     b: progress.bestSurvivalSec,
     c: progress.totalClears,
   }));
@@ -46,15 +54,16 @@ export function decodeSaveCode(input: string): SaveCodeResult {
   const record = data as Record<string, unknown>;
   const levels = record.t;
   if (!isCounter(record.g) || !isCounter(record.b) || !isCounter(record.c) ||
-    !Array.isArray(levels) || levels.length !== TALENT_IDS.length ||
-    !levels.every((level) => isCounter(level) && level <= talentConfig.levelCap)) {
+    !Array.isArray(levels) ||
+    (levels.length !== TALENT_IDS.length && levels.length !== LEGACY_TALENT_COUNT) ||
+    !levels.every((level, index) => isCounter(level) && level <= getTalentMaxLevel(TALENT_IDS[index]!))) {
     return { ok: false, error: "payload" };
   }
   return {
     ok: true,
     progress: {
       gold: record.g,
-      talents: Object.fromEntries(TALENT_IDS.map((id, index) => [id, levels[index] as number])) as SaveProgress["talents"],
+      talents: Object.fromEntries(TALENT_IDS.map((id, index) => [id, (levels[index] ?? 0) as number])) as SaveProgress["talents"],
       bestSurvivalSec: record.b,
       totalClears: record.c,
     },
@@ -72,6 +81,10 @@ export function fnv1a32(text: string): string {
 
 function isCounter(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+function getTalentMaxLevel(talentId: (typeof TALENT_IDS)[number]): number {
+  return talentConfig.talents.find(({ id }) => id === talentId)?.maxLevel ?? talentConfig.levelCap;
 }
 
 function encodeBase64Url(text: string): string {

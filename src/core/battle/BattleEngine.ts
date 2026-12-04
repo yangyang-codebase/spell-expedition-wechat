@@ -2497,8 +2497,16 @@ export class BattleEngine {
   ): void {
     this.applyDamageToEnemy(target, attack.damage, "weapon", attack.critical, attack.weaponId);
     const directResult = this.skillController.resolveDirectWeaponHit(attack.damage);
-    if (directResult.healingApplied > 0) {
-      this.createDamageText(this.playerX, this.playerY, directResult.healingApplied, "weapon", false);
+    const talentLifestealPct = Math.max(
+      0,
+      this.playerStats.stats.lifestealPct - this.playerStats.stats.layers.skills.lifestealPct,
+    );
+    const talentHealingApplied = this.playerStats.heal(
+      attack.damage * (talentLifestealPct / PERCENT_DENOMINATOR),
+    );
+    const healingApplied = directResult.healingApplied + talentHealingApplied;
+    if (healingApplied > 0) {
+      this.createDamageText(this.playerX, this.playerY, healingApplied, "weapon", false);
     }
   }
 

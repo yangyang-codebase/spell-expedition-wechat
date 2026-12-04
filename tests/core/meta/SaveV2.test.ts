@@ -39,6 +39,7 @@ describe("save schema v2", () => {
     expect(meta.save).toEqual({
       ...V1_SAVE,
       schemaVersion: 2,
+      talents: { ...V1_SAVE.talents, t_lifesteal: 0 },
       settings: { ...talents.save.defaultValue.settings, sfx: false, vibrate: true },
     });
     expect((storage.values.get(talents.save.storageKey) as SaveData).schemaVersion).toBe(2);
@@ -58,6 +59,24 @@ describe("save schema v2", () => {
       screenShake: true,
       damageNumbers: false,
       joystickMode: "floating",
+    });
+  });
+
+  it("fills the missing talent in a legacy v2 save without losing other saved values", () => {
+    const legacyV2 = {
+      schemaVersion: 2,
+      gold: 321,
+      talents: { t_hp: 2, t_atk: 1, t_spd: 3, t_pickup: 4, t_luck: 5 },
+      bestSurvivalSec: 456,
+      totalClears: 7,
+      settings: { ...talents.save.defaultValue.settings, sfx: false, vibrate: false },
+    };
+    const storage = new MemoryStorage();
+    storage.values.set(talents.save.storageKey, JSON.stringify(legacyV2));
+
+    expect(new MetaProgression(storage).save).toEqual({
+      ...legacyV2,
+      talents: { ...legacyV2.talents, t_lifesteal: 0 },
     });
   });
 
@@ -83,7 +102,7 @@ describe("save schema v2", () => {
 describe("save codes", () => {
   const progress = {
     gold: 1234,
-    talents: { t_hp: 5, t_atk: 4, t_spd: 0, t_pickup: 2, t_luck: 1 },
+    talents: { t_hp: 5, t_atk: 4, t_spd: 0, t_pickup: 2, t_luck: 1, t_lifesteal: 5 },
     bestSurvivalSec: 455,
     totalClears: 7,
   };
@@ -96,6 +115,20 @@ describe("save codes", () => {
     expect(decodeSaveCode(`  ${code}\n`)).toEqual({ ok: true, progress });
   });
 
+  it("imports a legacy BR2 code carrying five talents and defaults lifesteal to zero", () => {
+    const legacyCode = "BR2-eyJnIjoxMjM0LCJ0IjpbNSw0LDAsMiwxXSwiYiI6NDU1LCJjIjo3fQ-991bcc73";
+
+    expect(decodeSaveCode(legacyCode)).toEqual({
+      ok: true,
+      progress: {
+        gold: 1234,
+        talents: { t_hp: 5, t_atk: 4, t_spd: 0, t_pickup: 2, t_luck: 1, t_lifesteal: 0 },
+        bestSurvivalSec: 455,
+        totalClears: 7,
+      },
+    });
+  });
+
   it("rejects empty, oversized, malformed, tampered, and out-of-range codes", () => {
     const code = encodeSaveCode(progress);
     expect(decodeSaveCode("")).toEqual({ ok: false, error: "empty" });
@@ -105,8 +138,12 @@ describe("save codes", () => {
     const tampered = code.replace(/-([A-Za-z0-9_])/, (_match, first: string) => `-${first === "A" ? "B" : "A"}`);
     expect(decodeSaveCode(tampered)).toEqual({ ok: false, error: "checksum" });
     expect(decodeSaveCode(code.slice(0, -3))).toEqual({ ok: false, error: "format" });
-    const overLevel = encodeSaveCode({ ...progress, talents: { ...progress.talents, t_hp: 9 } });
-    expect(decodeSaveCode(overLevel)).toEqual({ ok: false, error: "payload" });
+    expect(() => encodeSaveCode({
+      ...progress,
+      talents: { ...progress.talents, t_lifesteal: 6 },
+    })).toThrow(RangeError);
+    const tamperedOverLevel = "BR2-eyJnIjoxMjM0LCJ0IjpbNSw0LDAsMiwxLDZdLCJiIjo0NTUsImMiOjd9-76856d7c";
+    expect(decodeSaveCode(tamperedOverLevel)).toEqual({ ok: false, error: "payload" });
     const payload = "e30";
     expect(decodeSaveCode(`BR2-${payload}-${fnv1a32(payload)}`)).toEqual({ ok: false, error: "payload" });
   });

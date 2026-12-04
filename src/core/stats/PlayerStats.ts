@@ -33,6 +33,7 @@ export interface PlayerStatLayers {
     readonly moveSpeedBonusPct: number;
     readonly pickupRadiusBonusPct: number;
     readonly luckBonus: number;
+    readonly lifestealPct: number;
   };
   readonly buffs: {
     readonly maxHpBonusPct: number;
@@ -80,6 +81,7 @@ export interface PlayerStatsSnapshot {
   readonly cooldownReductionPct: number;
   readonly activeSkillCooldownSec: number;
   readonly incomingDamageMultiplier: number;
+  readonly lifestealPct: number;
   readonly experienceGainMultiplier: number;
 }
 
@@ -102,10 +104,12 @@ function validateInput(input: PlayerStatsInput): void {
   }
 
   for (const [talentId, level] of Object.entries(input.talentLevels ?? {})) {
-    if (!talents.talents.some((talent) => talent.id === talentId)) {
+    const definition = talents.talents.find((talent) => talent.id === talentId);
+    if (!definition) {
       throw new RangeError(`Unknown talent id: ${talentId}`);
     }
-    if (!Number.isSafeInteger(level) || level < 0 || level > talents.levelCap) {
+    const maximumLevel = definition.maxLevel ?? talents.levelCap;
+    if (!Number.isSafeInteger(level) || level < 0 || level > maximumLevel) {
       throw new RangeError(`Talent level is outside the configured range: ${talentId}`);
     }
   }
@@ -145,6 +149,7 @@ export function calculatePlayerStats(input: PlayerStatsInput): PlayerStatsSnapsh
     moveSpeedBonusPct: getTalentBonus("t_spd", talentLevels.t_spd ?? 0),
     pickupRadiusBonusPct: getTalentBonus("t_pickup", talentLevels.t_pickup ?? 0),
     luckBonus: getTalentBonus("t_luck", talentLevels.t_luck ?? 0),
+    lifestealPct: getTalentBonus("t_lifesteal", talentLevels.t_lifesteal ?? 0),
   };
 
   const buffLayer = {
@@ -351,6 +356,7 @@ export function calculatePlayerStats(input: PlayerStatsInput): PlayerStatsSnapsh
     cooldownReductionPct,
     activeSkillCooldownSec,
     incomingDamageMultiplier: 1 - percentToRatio(skillLayer.damageReductionPct),
+    lifestealPct: talentLayer.lifestealPct + skillLayer.lifestealPct,
     experienceGainMultiplier: skillLayer.experienceGainMultiplier,
   };
 }

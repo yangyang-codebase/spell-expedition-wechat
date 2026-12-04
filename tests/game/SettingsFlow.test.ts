@@ -75,7 +75,7 @@ describe("settings page flows", () => {
     const controller = openSettings(platform);
     platform.nextInput = encodeSaveCode({
       gold: 999,
-      talents: { t_hp: 1, t_atk: 1, t_spd: 1, t_pickup: 1, t_luck: 1 },
+      talents: { t_hp: 1, t_atk: 1, t_spd: 1, t_pickup: 1, t_luck: 1, t_lifesteal: 0 },
       bestSurvivalSec: 333,
       totalClears: 4,
     });

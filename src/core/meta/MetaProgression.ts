@@ -23,6 +23,7 @@ export interface SaveData {
     readonly t_spd: number;
     readonly t_pickup: number;
     readonly t_luck: number;
+    readonly t_lifesteal: number;
   };
   readonly bestSurvivalSec: number;
   readonly totalClears: number;
@@ -47,7 +48,9 @@ export type SaveSetting = keyof SaveSettings;
 export type ToggleSetting = "sfx" | "vibrate" | "screenShake" | "damageNumbers";
 export type CycleSetting = "quality" | "joystickMode";
 
-export const TALENT_IDS: readonly TalentId[] = ["t_hp", "t_atk", "t_spd", "t_pickup", "t_luck"];
+export const TALENT_IDS: readonly TalentId[] = [
+  "t_hp", "t_atk", "t_spd", "t_pickup", "t_luck", "t_lifesteal",
+];
 export const QUALITY_SETTINGS: readonly QualitySetting[] = ["high", "low"];
 export const JOYSTICK_MODE_SETTINGS: readonly JoystickModeSetting[] = ["floating", "fixed"];
 
@@ -75,7 +78,7 @@ export class MetaProgression {
 
   purchaseTalent(talentId: TalentId): { readonly purchased: boolean; readonly cost: number } {
     const level = this.saveValue.talents[talentId];
-    if (level >= talentConfig.levelCap) return { purchased: false, cost: 0 };
+    if (level >= getTalentMaxLevel(talentId)) return { purchased: false, cost: 0 };
     const cost = talentConfig.upgradeCostGoldPerLevel[level];
     if (this.saveValue.gold < cost) return { purchased: false, cost };
 
@@ -149,7 +152,7 @@ export function sanitizeSave(value: unknown): SaveData {
   const storedTalents = isRecord(value.talents) ? value.talents : {};
   const levels = Object.fromEntries(TALENT_IDS.map((id) => [
     id,
-    sanitizeTalentLevel(storedTalents[id], defaults.talents[id]),
+    sanitizeTalentLevel(storedTalents[id], defaults.talents[id], getTalentMaxLevel(id)),
   ])) as SaveData["talents"];
 
   return {
@@ -196,9 +199,13 @@ function storageRead(storage: SaveStoragePort): unknown {
   }
 }
 
-function sanitizeTalentLevel(value: unknown, fallback: number): number {
+function sanitizeTalentLevel(value: unknown, fallback: number, maxLevel: number): number {
   if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
-  return Math.min(talentConfig.levelCap, Math.max(0, Math.floor(value)));
+  return Math.min(maxLevel, Math.max(0, Math.floor(value)));
+}
+
+function getTalentMaxLevel(talentId: TalentId): number {
+  return talentConfig.talents.find(({ id }) => id === talentId)?.maxLevel ?? talentConfig.levelCap;
 }
 
 function sanitizeCounter(value: unknown, fallback: number): number {

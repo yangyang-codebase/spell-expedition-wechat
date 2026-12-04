@@ -85,6 +85,27 @@ describe("layered player stats", () => {
     );
   });
 
+  it("adds configured permanent lifesteal talent to the final lifesteal total", () => {
+    const lifestealTalent = talentsConfig.talents.find(({ id }) => id === "t_lifesteal")!;
+    const talentOnly = calculatePlayerStats({
+      playerLevel: 1,
+      talentLevels: { t_lifesteal: 5 },
+    });
+    const talentAndSkills = calculatePlayerStats({
+      playerLevel: 12,
+      talentLevels: { t_lifesteal: 5 },
+      activeSkillIds: ["s_demon", "s_holy"],
+    });
+
+    expect(talentOnly.layers.talents.lifestealPct).toBeCloseTo(lifestealTalent.bonusPerLevel * 5);
+    expect(talentOnly.layers.skills.lifestealPct).toBe(0);
+    expect(talentOnly.lifestealPct).toBeCloseTo(0.8);
+    expect(talentAndSkills.layers.talents.lifestealPct).toBeCloseTo(0.8);
+    expect(talentAndSkills.lifestealPct).toBeCloseTo(
+      0.8 + demon.lifestealPct! + holy.lifestealPctPerPlayerLevel! * 12,
+    );
+  });
+
   it("multiplies attack power and global damage as independent damage layers", () => {
     const stats = calculatePlayerStats({
       playerLevel: 1,

@@ -40,7 +40,14 @@ describe("MetaProgression", () => {
       settings: { sfx: "yes", vibrate: false },
     });
     expect(invalidFields.gold).toBe(0);
-    expect(invalidFields.talents).toEqual({ t_hp: talents.levelCap, t_atk: 0, t_spd: 0, t_pickup: 3, t_luck: 5 });
+    expect(invalidFields.talents).toEqual({
+      t_hp: talents.levelCap,
+      t_atk: 0,
+      t_spd: 0,
+      t_pickup: 3,
+      t_luck: 5,
+      t_lifesteal: 0,
+    });
     expect(invalidFields.bestSurvivalSec).toBe(0);
     expect(invalidFields.settings).toEqual({ ...talents.save.defaultValue.settings, sfx: true, vibrate: false });
     expect(sanitizeSave({ ...invalidFields, schemaVersion: talents.save.schemaVersion + 1 }))
@@ -57,6 +64,20 @@ describe("MetaProgression", () => {
     }
     expect(meta.save.talents.t_hp).toBe(talents.levelCap);
     expect(meta.purchaseTalent("t_hp")).toEqual({ purchased: false, cost: 0 });
+    expect(meta.save.gold).toBe(0);
+  });
+
+  it("charges the configured cost gradient for the new talent and stops at its configured cap", () => {
+    const storage = new MemoryStorage();
+    storage.values.set(talents.save.storageKey, { ...talents.save.defaultValue, gold: 1670 });
+    const meta = new MetaProgression(storage);
+
+    for (const cost of talents.upgradeCostGoldPerLevel) {
+      expect(meta.purchaseTalent("t_lifesteal")).toEqual({ purchased: true, cost });
+    }
+
+    expect(meta.save.talents.t_lifesteal).toBe(talents.talents.find(({ id }) => id === "t_lifesteal")?.maxLevel);
+    expect(meta.purchaseTalent("t_lifesteal")).toEqual({ purchased: false, cost: 0 });
     expect(meta.save.gold).toBe(0);
   });
 

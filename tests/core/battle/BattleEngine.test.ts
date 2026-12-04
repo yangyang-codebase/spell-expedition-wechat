@@ -31,13 +31,16 @@ describe("headless battle engine", () => {
   });
 
   it("keeps configured meta talents through level and Buff stat refreshes", () => {
-    const engine = new BattleEngine({ seed: 10, talentLevels: { t_hp: 2, t_atk: 3 } });
+    const engine = new BattleEngine({ seed: 10, talentLevels: { t_hp: 2, t_atk: 3, t_lifesteal: 5 } });
     const hpTalent = talents.talents.find(({ id }) => id === "t_hp")!;
     const attackTalent = talents.talents.find(({ id }) => id === "t_atk")!;
+    const lifestealTalent = talents.talents.find(({ id }) => id === "t_lifesteal")!;
     expect(engine.getSnapshot().player.stats.layers.talents.maxHpBonusPct)
       .toBe(hpTalent.bonusPerLevel * 2);
     expect(engine.getSnapshot().player.stats.layers.talents.damageBonusPct)
       .toBe(attackTalent.bonusPerLevel * 3);
+    expect(engine.getSnapshot().player.stats.layers.talents.lifestealPct)
+      .toBe(lifestealTalent.bonusPerLevel * lifestealTalent.maxLevel!);
 
     engine.grantExperience(engine.getSnapshot().player.experienceToNextLevel);
     const modal = engine.getSnapshot().pendingModal;
@@ -48,6 +51,62 @@ describe("headless battle engine", () => {
       .toBe(hpTalent.bonusPerLevel * 2);
     expect(engine.getSnapshot().player.stats.layers.talents.damageBonusPct)
       .toBe(attackTalent.bonusPerLevel * 3);
+    expect(engine.getSnapshot().player.stats.layers.talents.lifestealPct)
+      .toBe(lifestealTalent.bonusPerLevel * lifestealTalent.maxLevel!);
+  });
+
+  it("applies talent and active-skill lifesteal to weapon hits without healing from reflection", () => {
+    const engine = new BattleEngine({
+      seed: 13,
+      initialCurrentHp: 1,
+      talentLevels: { t_lifesteal: 5 },
+    });
+    engine.grantExperience(113);
+    while (engine.getSnapshot().pendingModal?.type === "upgrade_choice") {
+      chooseFirstCard(engine, engine.getSnapshot().pendingModal);
+    }
+    expect(engine.getSnapshot().pendingModal?.type).toBe("skill_choice");
+    expect(engine.selectSkill("s_holy")).toBe(true);
+    const skillUpgrade = engine.getSnapshot().pendingModal;
+    expect(skillUpgrade?.type).toBe("upgrade_choice");
+    if (skillUpgrade?.type !== "upgrade_choice") throw new Error("Expected a skill-upgrade modal");
+    chooseFirstCard(engine, skillUpgrade);
+    expect(engine.activateSkill("s_holy")).toBe(true);
+
+    const internals = engine as unknown as {
+      playerX: number;
+      playerY: number;
+      playerStats: {
+        readonly currentHp: number;
+        readonly stats: { readonly lifestealPct: number; readonly incomingDamageMultiplier: number };
+        setCurrentHp(currentHp: number): void;
+      };
+      activeEnemies: object[];
+      spawnEnemyFromType(typeId: string, position: { x: number; y: number }): void;
+      resolveWeaponAttack(
+        attack: { readonly damage: number; readonly critical: boolean; readonly weaponId: string },
+        target: object,
+      ): void;
+      damagePlayer(baseDamage: number, attacker: object, source: "collision"): void;
+    };
+    internals.playerStats.setCurrentHp(1);
+    internals.spawnEnemyFromType("stalker", { x: internals.playerX + 100, y: internals.playerY });
+    const target = internals.activeEnemies[0]!;
+    const lifestealTalent = talents.talents.find(({ id }) => id === "t_lifesteal")!;
+    const level = engine.getSnapshot().player.level;
+    const totalLifestealPct = lifestealTalent.bonusPerLevel * lifestealTalent.maxLevel! +
+      skillsConfig.skills.find(({ id }) => id === "s_holy")!.lifestealPctPerPlayerLevel! * level;
+
+    internals.resolveWeaponAttack({ damage: 10, critical: false, weaponId: "w_missile" }, target);
+
+    expect(internals.playerStats.stats.lifestealPct).toBeCloseTo(totalLifestealPct);
+    expect(internals.playerStats.currentHp).toBeCloseTo(1 + 10 * totalLifestealPct / 100);
+
+    internals.playerStats.setCurrentHp(50);
+    internals.damagePlayer(10, target, "collision");
+    expect(internals.playerStats.currentHp).toBeCloseTo(
+      50 - 10 * internals.playerStats.stats.incomingDamageMultiplier,
+    );
   });
 
   it("keeps active skill multipliers through level and Buff refreshes", () => {

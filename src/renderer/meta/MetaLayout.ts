@@ -197,10 +197,11 @@ export function calculateMetaLayout(
       const talentId = talent.id as TalentId;
       const level = save.talents[talentId];
       const row = Math.floor(index / 3);
-      const column = index < 3 ? index : index - 3;
-      const rowColumnCount = row === 0 ? 3 : 2;
+      const column = index % 3;
+      const rowColumnCount = 3;
       const rowWidth = rowColumnCount * cardWidth + (rowColumnCount - 1) * TALENT_CARD_GAP;
       const rowStartX = (width - rowWidth) / 2;
+      const maxLevel = talent.maxLevel ?? talentConfig.levelCap;
       return {
         rect: {
           x: rowStartX + column * (cardWidth + TALENT_CARD_GAP),
@@ -212,7 +213,7 @@ export function calculateMetaLayout(
         level,
         totalBonus: talent.bonusPerLevel * level,
         valueUnit: talent.valueUnit,
-        ...(level < talentConfig.levelCap && { nextCost: talentConfig.upgradeCostGoldPerLevel[level] }),
+        ...(level < maxLevel && { nextCost: talentConfig.upgradeCostGoldPerLevel[level] }),
       };
     });
     const buttons: MetaButton[] = talentRows.map((row) => ({

@@ -430,8 +430,8 @@ describe("static game configuration", () => {
     });
   });
 
-  it("contains all five talents and the exact default save schema", () => {
-    expect(config.talents.talents).toHaveLength(5);
+  it("contains all six talents and the exact default save schema", () => {
+    expect(config.talents.talents).toHaveLength(6);
     expect(config.talents.levelCap).toBe(5);
     expect(config.talents.upgradeCostGoldPerLevel).toEqual([50, 120, 250, 450, 800]);
     expect(config.talents.talents.map(({ id, bonusPerLevel }) => [id, bonusPerLevel])).toEqual([
@@ -440,7 +440,10 @@ describe("static game configuration", () => {
       ["t_spd", 3],
       ["t_pickup", 8],
       ["t_luck", 1],
+      ["t_lifesteal", 0.16],
     ]);
+    expect(config.talents.talents.find(({ id }) => id === "t_lifesteal"))
+      .toMatchObject({ name: "鲜血汲取", maxLevel: 5, valueUnit: "percent" });
     expect(config.talents.save).toEqual({
       storageKey: "black_rogue_save_v1",
       schemaVersion: 2,
@@ -448,7 +451,7 @@ describe("static game configuration", () => {
       defaultValue: {
         schemaVersion: 2,
         gold: 0,
-        talents: { t_hp: 0, t_atk: 0, t_spd: 0, t_pickup: 0, t_luck: 0 },
+        talents: { t_hp: 0, t_atk: 0, t_spd: 0, t_pickup: 0, t_luck: 0, t_lifesteal: 0 },
         bestSurvivalSec: 0,
         totalClears: 0,
         settings: {
